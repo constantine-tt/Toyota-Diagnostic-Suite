@@ -128,8 +128,15 @@ class GprsGrClientTests(unittest.TestCase):
                     self.s_dt, self.e_dt, imei="123456789012345", out_csv_path=out_csv
                 )
             msg = str(ctx.exception)
-            self.assertIn("Web: Incorrect gprs.gr username or password.", msg)
+            self.assertIn("Web: Incorrect username or password for gprs.gr.", msg)
             self.assertIn("404", msg)
+
+    def test_custom_platform_base_url_is_normalized_and_used(self):
+        client = toyota_gps_api.GprsGrClient("gps.example.org/", "u", "p")
+        self.assertEqual(client.base_url, "https://gps.example.org")
+        self.assertEqual(client.host_label, "gps.example.org")
+        self.assertEqual(toyota_gps_api.normalize_base_url(""), "https://gprs.gr")
+        self.assertEqual(toyota_gps_api.normalize_base_url("http://192.168.1.10:8082/"), "http://192.168.1.10:8082")
 
 
 if __name__ == "__main__":

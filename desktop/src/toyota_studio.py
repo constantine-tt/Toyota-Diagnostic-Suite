@@ -1164,6 +1164,29 @@ class ToyotaStudioApp(tk.Tk):
             initial_vin=self.active_vehicle.get("vin", "")
         )
 
+    def on_check_catalog_locally(self):
+        """Check the installation directory for an existing catalog.sqlite file."""
+        cat_file = toyota_catalog.find_catalog_db()
+        if cat_file:
+            sz_mb = os.path.getsize(cat_file) / (1024 * 1024)
+            self.on_catalog_downloaded()
+            if toyota_catalog.verify_catalog_sha256(cat_file):
+                messagebox.showinfo(t("cat_already_t"), t("cat_already_m", path=cat_file, mb=sz_mb))
+            else:
+                messagebox.showinfo(
+                    t("cat_already_t"),
+                    f"catalog.sqlite found:\n{cat_file}\n({sz_mb:.1f} MB)"
+                )
+            return
+
+        self.refresh_driver_status()
+        base_dir = toyota_catalog.get_base_dir()
+        checked = "\n".join(f"• {p}" for p in (
+            os.path.join(base_dir, "catalog", "catalog.sqlite"),
+            os.path.join(base_dir, "catalog.sqlite"),
+        ))
+        messagebox.showinfo(t("cat_already_t"), t("cat_local_missing_m", dirs=checked))
+
     def on_download_catalog(self):
         """Check if catalog.sqlite is already installed before opening the downloader."""
         cat_file = toyota_catalog.find_catalog_db()
@@ -2172,13 +2195,22 @@ class ToyotaStudioApp(tk.Tk):
                                      fg="#34d399" if cat_avail else "#f87171", bg="#131e32")
         self.lbl_cat_info.pack(anchor="w", pady=(2, 4))
 
-        btn_dl_cat = self.bind_i18n(tk.Button(f_cat, text=t("cat_btn"), font=("Segoe UI", 9, "bold"),
+        f_cat_btns = tk.Frame(f_cat, bg="#131e32")
+        f_cat_btns.pack(anchor="w")
+
+        btn_dl_cat = self.bind_i18n(tk.Button(f_cat_btns, text=t("cat_btn"), font=("Segoe UI", 9, "bold"),
                                bg="#4f46e5", fg="#ffffff", padx=12, pady=4, relief="flat", cursor="hand2",
                                command=self.on_download_catalog), "cat_btn")
-        btn_dl_cat.pack(anchor="w")
+        btn_dl_cat.pack(side=tk.LEFT, padx=(0, 8))
         self.apply_hover(btn_dl_cat, "#4f46e5", "#6366f1")
 
-        # Card 1D: GPRS.gr (Skytrack) API Configuration
+        btn_chk_cat = self.bind_i18n(tk.Button(f_cat_btns, text=t("cat_check_btn"), font=("Segoe UI", 9, "bold"),
+                                bg="#0f766e", fg="#ffffff", padx=12, pady=4, relief="flat", cursor="hand2",
+                                command=self.on_check_catalog_locally), "cat_check_btn")
+        btn_chk_cat.pack(side=tk.LEFT)
+        self.apply_hover(btn_chk_cat, "#0f766e", "#14b8a6")
+
+        # Card 1D: Generic GPS Tracking Platform Integration
         gps_cfg = toyota_gps_api.load_gps_config()
         f_gps_api = tk.Frame(container, bg="#131e32", padx=16, pady=10, highlightbackground="#223554", highlightthickness=1)
         f_gps_api.pack(fill=tk.X, pady=(0, 8))
@@ -2190,24 +2222,29 @@ class ToyotaStudioApp(tk.Tk):
         g_grid = tk.Frame(f_gps_api, bg="#131e32")
         g_grid.pack(fill=tk.X, pady=4)
 
-        self.bind_i18n(tk.Label(g_grid, text=t("gps_lbl_user"), font=("Segoe UI", 9, "bold"), fg="#f8fafc", bg="#131e32"), "gps_lbl_user").grid(row=0, column=0, sticky="w", pady=3)
-        self.ent_gps_user = tk.Entry(g_grid, font=("Segoe UI", 9), bg="#090d16", fg="#38bdf8", relief="flat", width=22, insertbackground="#38bdf8")
-        self.ent_gps_user.grid(row=0, column=1, sticky="w", padx=8, pady=3)
-        self.ent_gps_user.insert(0, gps_cfg.get("username", ""))
-
-        self.bind_i18n(tk.Label(g_grid, text=t("gps_lbl_pass"), font=("Segoe UI", 9, "bold"), fg="#f8fafc", bg="#131e32"), "gps_lbl_pass").grid(row=0, column=2, sticky="w", padx=(12, 0), pady=3)
-        self.ent_gps_pass = tk.Entry(g_grid, font=("Segoe UI", 9), bg="#090d16", fg="#38bdf8", relief="flat", width=22, show="*", insertbackground="#38bdf8")
-        self.ent_gps_pass.grid(row=0, column=3, sticky="w", padx=8, pady=3)
-        self.ent_gps_pass.insert(0, gps_cfg.get("password", ""))
+        self.bind_i18n(tk.Label(g_grid, text=t("gps_lbl_url"), font=("Segoe UI", 9, "bold"), fg="#f8fafc", bg="#131e32"), "gps_lbl_url").grid(row=0, column=0, sticky="w", pady=3)
+        self.ent_gps_url = tk.Entry(g_grid, font=("Segoe UI", 9), bg="#090d16", fg="#38bdf8", relief="flat", width=44, insertbackground="#38bdf8")
+        self.ent_gps_url.grid(row=0, column=1, columnspan=3, sticky="we", padx=8, pady=3)
+        self.ent_gps_url.insert(0, gps_cfg.get("base_url", "https://gprs.gr"))
 
         self.bind_i18n(tk.Label(g_grid, text=t("gps_lbl_imei"), font=("Segoe UI", 9, "bold"), fg="#f8fafc", bg="#131e32"), "gps_lbl_imei").grid(row=0, column=4, sticky="w", padx=(12, 0), pady=3)
         self.ent_gps_imei = tk.Entry(g_grid, font=("Segoe UI", 9), bg="#090d16", fg="#10b981", relief="flat", width=18, insertbackground="#10b981")
         self.ent_gps_imei.grid(row=0, column=5, sticky="w", padx=8, pady=3)
         self.ent_gps_imei.insert(0, gps_cfg.get("imei") or gps_cfg.get("object_name", ""))
 
-        self.bind_i18n(tk.Label(g_grid, text=t("gps_lbl_token"), font=("Segoe UI", 9, "bold"), fg="#fbbf24", bg="#131e32"), "gps_lbl_token").grid(row=1, column=0, sticky="w", pady=3)
+        self.bind_i18n(tk.Label(g_grid, text=t("gps_lbl_user"), font=("Segoe UI", 9, "bold"), fg="#f8fafc", bg="#131e32"), "gps_lbl_user").grid(row=1, column=0, sticky="w", pady=3)
+        self.ent_gps_user = tk.Entry(g_grid, font=("Segoe UI", 9), bg="#090d16", fg="#38bdf8", relief="flat", width=22, insertbackground="#38bdf8")
+        self.ent_gps_user.grid(row=1, column=1, sticky="w", padx=8, pady=3)
+        self.ent_gps_user.insert(0, gps_cfg.get("username", ""))
+
+        self.bind_i18n(tk.Label(g_grid, text=t("gps_lbl_pass"), font=("Segoe UI", 9, "bold"), fg="#f8fafc", bg="#131e32"), "gps_lbl_pass").grid(row=1, column=2, sticky="w", padx=(12, 0), pady=3)
+        self.ent_gps_pass = tk.Entry(g_grid, font=("Segoe UI", 9), bg="#090d16", fg="#38bdf8", relief="flat", width=22, show="*", insertbackground="#38bdf8")
+        self.ent_gps_pass.grid(row=1, column=3, sticky="w", padx=8, pady=3)
+        self.ent_gps_pass.insert(0, gps_cfg.get("password", ""))
+
+        self.bind_i18n(tk.Label(g_grid, text=t("gps_lbl_token"), font=("Segoe UI", 9, "bold"), fg="#fbbf24", bg="#131e32"), "gps_lbl_token").grid(row=2, column=0, sticky="w", pady=3)
         self.ent_gps_token = tk.Entry(g_grid, font=("Segoe UI", 9), bg="#090d16", fg="#fbbf24", relief="flat", width=48, insertbackground="#fbbf24")
-        self.ent_gps_token.grid(row=1, column=1, columnspan=3, sticky="we", padx=8, pady=3)
+        self.ent_gps_token.grid(row=2, column=1, columnspan=3, sticky="we", padx=8, pady=3)
         self.ent_gps_token.insert(0, gps_cfg.get("api_token", ""))
 
         btn_gps_box = tk.Frame(f_gps_api, bg="#131e32")
@@ -3781,12 +3818,16 @@ class ToyotaStudioApp(tk.Tk):
     # ─────────────────────────────────────────────────────────────────────────
     # SETUP & ADVANCED LOGIC
     # ─────────────────────────────────────────────────────────────────────────
-    def on_save_gps_api_config(self):
+    def on_save_gps_api_config(self, silent: bool = False):
         val_imei_or_name = self.ent_gps_imei.get().strip()
         is_imei = val_imei_or_name.isdigit() and len(val_imei_or_name) >= 10
-        existing_base = toyota_gps_api.load_gps_config().get("base_url", "https://gprs.gr")
+        raw_url = self.ent_gps_url.get().strip() if hasattr(self, "ent_gps_url") else ""
+        base_url = toyota_gps_api.normalize_base_url(raw_url)
+        if hasattr(self, "ent_gps_url"):
+            self.ent_gps_url.delete(0, tk.END)
+            self.ent_gps_url.insert(0, base_url)
         cfg = {
-            "base_url": existing_base or "https://gprs.gr",
+            "base_url": base_url,
             "username": self.ent_gps_user.get().strip(),
             "password": self.ent_gps_pass.get(),
             "api_token": self.ent_gps_token.get().strip(),
@@ -3795,11 +3836,12 @@ class ToyotaStudioApp(tk.Tk):
         }
         # Credentials go to .env; non-secret prefs go to JSON config
         toyota_gps_api.save_gps_config(cfg)
-        messagebox.showinfo(
-            "GPRS.gr API",
-            "Τα στοιχεία σύνδεσης αποθηκεύτηκαν επιτυχώς!\n"
-            "(Username/Password/Token -> .env  |  Προτιμήσεις -> gps_api_config.json)"
-        )
+        if not silent:
+            messagebox.showinfo(
+                "GPS Platform API",
+                "Τα στοιχεία σύνδεσης αποθηκεύτηκαν επιτυχώς!\n"
+                "(API URL/Credentials -> .env  |  Προτιμήσεις -> gps_api_config.json)"
+            )
 
     def on_open_gps_login_dialog(self):
         """Open the GPS credentials dialog from the Settings tab."""
@@ -3809,6 +3851,9 @@ class ToyotaStudioApp(tk.Tk):
         if dlg.result:
             # Refresh the Settings-tab entries so they reflect the new values
             cfg = dlg.result
+            if hasattr(self, "ent_gps_url"):
+                self.ent_gps_url.delete(0, tk.END)
+                self.ent_gps_url.insert(0, cfg.get("base_url", "https://gprs.gr"))
             self.ent_gps_user.delete(0, tk.END)
             self.ent_gps_user.insert(0, cfg.get("username", ""))
             self.ent_gps_pass.delete(0, tk.END)
@@ -3821,26 +3866,27 @@ class ToyotaStudioApp(tk.Tk):
             self.lbl_status_msg.configure(text=t("gps_creds_updated"))
 
     def on_test_gps_api(self):
-        self.on_save_gps_api_config()
+        self.on_save_gps_api_config(silent=True)
         cfg = toyota_gps_api.load_gps_config()
         client = toyota_gps_api.GprsGrClient(
             cfg["base_url"], cfg["username"], cfg["password"], cfg["api_token"]
         )
+        host = client.host_label
         try:
             devs = client.fetch_objects()
             if not devs:
-                messagebox.showwarning("GPRS.gr API", "Η σύνδεση πέτυχε, αλλά δεν βρέθηκαν συσκευές.")
+                messagebox.showwarning("GPS Platform API", "Η σύνδεση πέτυχε, αλλά δεν βρέθηκαν συσκευές.")
                 return
-            msg = "Σύνδεση επιτυχής! Βρέθηκαν οι εξής συσκευές:\n\n"
+            msg = f"Σύνδεση επιτυχής ({host})! Βρέθηκαν οι εξής συσκευές:\n\n"
             for d in devs:
                 msg += f"• {d['name']} (IMEI: {d['imei']})\n"
             best_imei = client.resolve_imei(cfg.get("imei", ""), cfg.get("object_name", ""))
             self.ent_gps_imei.delete(0, tk.END)
             self.ent_gps_imei.insert(0, best_imei)
-            self.on_save_gps_api_config()
-            messagebox.showinfo("GPRS.gr API OK", msg)
+            self.on_save_gps_api_config(silent=True)
+            messagebox.showinfo("GPS Platform API OK", msg)
         except Exception as e:
-            messagebox.showerror("Σφάλμα GPRS.gr API", f"Αποτυχία επικοινωνίας με gprs.gr:\n{e}")
+            messagebox.showerror("Σφάλμα GPS API", f"Αποτυχία επικοινωνίας με {host}:\n{e}")
 
     def on_download_gps_from_api(self):
         obd_path = self.ent_obd_file.get().strip()
@@ -3853,32 +3899,33 @@ class ToyotaStudioApp(tk.Tk):
             return  # User cancelled the login dialog
 
         def task():
+            client = toyota_gps_api.GprsGrClient(
+                cfg["base_url"], cfg["username"], cfg["password"], cfg["api_token"]
+            )
+            host = client.host_label
             try:
                 start_dt, end_dt = toyota_gps_api.get_obd_log_time_window(obd_path, margin_minutes=5)
                 s_str, e_str = start_dt.strftime('%H:%M'), end_dt.strftime('%H:%M')
                 self.call_in_main(
-                    lambda s=s_str, e=e_str: self.lbl_status_msg.configure(
-                        text=f"Λήψη ιστορικού GPS από gprs.gr ({s} - {e})..."
+                    lambda s=s_str, e=e_str, h=host: self.lbl_status_msg.configure(
+                        text=f"Λήψη ιστορικού GPS από {h} ({s} - {e})..."
                     )
-                )
-                client = toyota_gps_api.GprsGrClient(
-                    cfg["base_url"], cfg["username"], cfg["password"], cfg["api_token"]
                 )
                 csv_out, count = client.download_history_to_csv(
                     start_dt, end_dt, imei=cfg.get("imei", ""), object_name=cfg.get("object_name", "")
                 )
 
-                def done_ok(path_out=csv_out, pts=count):
+                def done_ok(path_out=csv_out, pts=count, h=host):
                     self.ent_gps_file.delete(0, tk.END)
                     self.ent_gps_file.insert(0, path_out)
-                    self.lbl_status_msg.configure(text=f"Κατέβηκαν {pts} στίγματα GPS από το gprs.gr!")
+                    self.lbl_status_msg.configure(text=f"Κατέβηκαν {pts} στίγματα GPS από {h}!")
                     if messagebox.askyesno("Λήψη Ολοκληρώθηκε", f"Κατέβηκαν {pts} εγγραφές GPS στο:\n{path_out}\n\nΘέλετε να εκτελεστεί αμέσως η ανάλυση και να εμφανιστεί η αναφορά;"):
                         self.on_run_analysis()
 
                 self.call_in_main(done_ok)
             except Exception as e:
                 err_msg = str(e)
-                self.call_in_main(lambda msg=err_msg: messagebox.showerror("Σφάλμα Λήψης GPS", f"Αποτυχία λήψης από gprs.gr:\n{msg}"))
+                self.call_in_main(lambda msg=err_msg, h=host: messagebox.showerror("Σφάλμα Λήψης GPS", f"Αποτυχία λήψης από {h}:\n{msg}"))
 
         threading.Thread(target=task, daemon=True).start()
 
@@ -4020,14 +4067,15 @@ class ToyotaStudioApp(tk.Tk):
                 messagebox.showerror("Σφάλμα Διαστήματος", "Η ημερομηνία 'Από' δεν μπορεί να είναι μεταγενέστερη από την 'Έως'!", parent=dlg)
                 return
 
+            client = toyota_gps_api.GprsGrClient(
+                cfg["base_url"], cfg["username"], cfg["password"], cfg["api_token"]
+            )
+            host = client.host_label
             btn_download.configure(state=tk.DISABLED, bg="#475569")
-            lbl_dl_status.configure(text=f"⏳ Σύνδεση στο gprs.gr και λήψη στιγμάτων ({start_dt.strftime('%d/%m %H:%M')} - {end_dt.strftime('%d/%m %H:%M')})...", fg="#38bdf8")
+            lbl_dl_status.configure(text=f"⏳ Σύνδεση με {host} και λήψη στιγμάτων ({start_dt.strftime('%d/%m %H:%M')} - {end_dt.strftime('%d/%m %H:%M')})...", fg="#38bdf8")
 
             def worker():
                 try:
-                    client = toyota_gps_api.GprsGrClient(
-                        cfg["base_url"], cfg["username"], cfg["password"], cfg["api_token"]
-                    )
                     csv_out, count = client.download_history_to_csv(
                         start_dt, end_dt, imei=cfg.get("imei", ""), object_name=cfg.get("object_name", "")
                     )
@@ -4049,12 +4097,12 @@ class ToyotaStudioApp(tk.Tk):
                     self.call_in_main(on_success)
                 except Exception as ex:
                     err_msg = str(ex)
-                    def on_fail(msg=err_msg):
+                    def on_fail(msg=err_msg, h=host):
                         if not dlg.winfo_exists():
                             return
                         btn_download.configure(state=tk.NORMAL, bg="#0284c7")
                         lbl_dl_status.configure(text=f"❌ Σφάλμα λήψης: {msg}", fg="#ef4444")
-                        messagebox.showerror("Σφάλμα Λήψης GPS", f"Αποτυχία λήψης από gprs.gr:\n{msg}", parent=dlg)
+                        messagebox.showerror("Σφάλμα Λήψης GPS", f"Αποτυχία λήψης από {h}:\n{msg}", parent=dlg)
                     self.call_in_main(on_fail)
 
             threading.Thread(target=worker, daemon=True).start()
@@ -4653,7 +4701,7 @@ class GpsLoginDialog(tk.Toplevel):
 
     def _center_on_parent(self, parent):
         self.update_idletasks()
-        w, h = 480, 370
+        w, h = 500, 425
         px = parent.winfo_x() + (parent.winfo_width()  - w) // 2
         py = parent.winfo_y() + (parent.winfo_height() - h) // 2
         self.geometry(f"{w}x{h}+{max(10, px)}+{max(10, py)}")
@@ -4692,15 +4740,21 @@ class GpsLoginDialog(tk.Toplevel):
         g = tk.Frame(card, bg=self.BG_CARD)
         g.pack(fill=tk.X)
 
-        # Row 0: Username / Password
-        self._lbl(g, "Username:").grid(row=0, column=0, sticky="w", pady=5)
+        # Row 0: API URL
+        self._lbl(g, t("gps_dlg_url_lbl")).grid(row=0, column=0, sticky="w", pady=5)
+        self.ent_url = self._entry(g, width=42)
+        self.ent_url.grid(row=0, column=1, columnspan=3, sticky="we", padx=(8, 8), pady=5)
+        self.ent_url.insert(0, self._prefill.get("base_url") or "https://gprs.gr")
+
+        # Row 1: Username / Password
+        self._lbl(g, "Username:").grid(row=1, column=0, sticky="w", pady=5)
         self.ent_user = self._entry(g, width=25)
-        self.ent_user.grid(row=0, column=1, sticky="w", padx=(8, 16), pady=5)
+        self.ent_user.grid(row=1, column=1, sticky="w", padx=(8, 16), pady=5)
         self.ent_user.insert(0, self._prefill.get("username", ""))
 
-        self._lbl(g, "Password:").grid(row=0, column=2, sticky="w", pady=5)
+        self._lbl(g, "Password:").grid(row=1, column=2, sticky="w", pady=5)
         self.ent_pass = self._entry(g, show="*", width=20)
-        self.ent_pass.grid(row=0, column=3, sticky="w", padx=8, pady=5)
+        self.ent_pass.grid(row=1, column=3, sticky="w", padx=8, pady=5)
         self.ent_pass.insert(0, self._prefill.get("password", ""))
 
         # Show / hide password toggle
@@ -4762,12 +4816,13 @@ class GpsLoginDialog(tk.Toplevel):
         self.ent_pass.configure(show="" if self._show_pass.get() else "*")
 
     def _on_ok(self):
+        raw_url   = self.ent_url.get().strip()
         username  = self.ent_user.get().strip()
         password  = self.ent_pass.get()
         api_token = self.ent_token.get().strip()
         imei_raw  = self.ent_imei.get().strip()
 
-        if not username and not api_token:
+        if not raw_url or (not username and not api_token):
             messagebox.showwarning(
                 t("gps_dlg_warn_t"),
                 t("gps_dlg_warn_m"),
@@ -4776,9 +4831,9 @@ class GpsLoginDialog(tk.Toplevel):
             return
 
         is_imei = imei_raw.isdigit() and len(imei_raw) >= 10
-        base_url = self._prefill.get("base_url") or toyota_gps_api.load_gps_config().get("base_url", "https://gprs.gr")
+        base_url = toyota_gps_api.normalize_base_url(raw_url)
         cfg = {
-            "base_url":    base_url or "https://gprs.gr",
+            "base_url":    base_url,
             "username":    username,
             "password":    password,
             "api_token":   api_token,

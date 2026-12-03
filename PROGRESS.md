@@ -4,9 +4,9 @@
 
 ## Τρέχουσα Κατάσταση
 - **Repository**: `constantine-tt/Toyota-Diagnostic-Suite` (νέο public repo με καθαρό baseline από `v0.5.0`)
-- **Branch**: `dev` (τελευταίο commit `b3c3ac7` στο `origin/dev`)
+- **Branch**: `dev` (τοπικές αλλαγές έτοιμες για commit/push)
 - **App Version**: `0.5.0` (δεν αλλάζει χωρίς ρητό `"RELEASE"`)
-- **Δοκιμές**: **166** hardware-free unit tests OK (`desktop/tests/`). Εκκρεμεί επιβεβαίωση στο αυτοκίνητο.
+- **Δοκιμές**: **167** hardware-free unit tests OK (`desktop/tests/`). Εκκρεμεί επιβεβαίωση στο αυτοκίνητο.
 
 ## Χάρτης Βασικών Αρχείων
 - `desktop/src/toyota_studio.py` — Κύριο desktop GUI app (`APP_VERSION`)
@@ -20,6 +20,10 @@
 - `installer/` — `installer.py`, `uninstaller.py`, `ToyotaDiagnosticStudio_Setup.spec`
 
 ## Πρόσφατες Ενημερώσεις
+- **2026-12-03 · Installer, Settings UI & Generic GPS Platform (`installer.py`, `toyota_studio.py`, `toyota_i18n.py`, `toyota_gps_api.py`, `test_gps_api.py`)**:
+  - Installer options: `Create Desktop Shortcut`, `Create Start Menu Entry`, `Register OBD Drivers`, `Launch Toyota Diagnostic Studio`.
+  - Settings: `Vehicle Manager`, `Connection & Driver` (`1. OBD`, `2. OBD/CAN`, περιγραφές καλωδίων πίσω από το `ⓘ`, `Protocol Support Check`), κουμπί `Check Locally` στο `Factory Toyota Catalog`.
+  - Generic GPS Tracking Platform Integration: προστέθηκε πεδίο `API URL` (Settings & `GpsLoginDialog`), `normalize_base_url()` στο `toyota_gps_api.py` και generic μηνύματα ανά `host_label` (**167** tests OK).
 - **2026-12-03 · Έλεγχος υπάρχοντος catalog (`toyota_catalog.py`, `toyota_studio.py`, `toyota_i18n.py`, `test_updater.py`)**:
   - Η `find_catalog_db()` ελέγχει επιπλέον το `os.getcwd()` και προστέθηκε η `verify_catalog_sha256()`.
   - Η `download_catalog()` (όταν δεν δίνεται ρητό `dest_path`) και η `on_download_catalog()` στις Ρυθμίσεις ελέγχουν αν υπάρχει ήδη έγκυρο `catalog.sqlite` στο path εγκατάστασης, παραλείποντας την εκ νέου λήψη (~329 MB).

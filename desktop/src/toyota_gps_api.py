@@ -282,9 +282,20 @@ def get_preset_time_window(preset="today"):
     return start_dt, end_dt
 
 
+def normalize_base_url(base_url: str, default: str = "https://gprs.gr") -> str:
+    """Normalize a GPS platform base URL (adds https:// if missing, strips trailing '/')."""
+    url = (base_url or "").strip().rstrip("/")
+    if not url:
+        return default
+    if not url.startswith(("http://", "https://")):
+        url = "https://" + url
+    return url
+
+
 class GprsGrClient:
     def __init__(self, base_url="https://gprs.gr", username="", password="", api_token=""):
-        self.base_url = (base_url or "https://gprs.gr").rstrip("/")
+        self.base_url = normalize_base_url(base_url)
+        self.host_label = urllib.parse.urlparse(self.base_url).netloc or self.base_url
         self.username = (username or "").strip()
         self.password = password or ""
         self.api_token = (api_token or "").strip()
@@ -314,7 +325,7 @@ class GprsGrClient:
             self._last_web_error = None
             return True
         if not self.username or not self.password:
-            self._last_web_error = "Missing username or password for gprs.gr web login."
+            self._last_web_error = f"Missing username or password for {self.host_label} web login."
             return False
 
         url = f"{self.base_url}/func/fn_connect.php"
@@ -339,11 +350,11 @@ class GprsGrClient:
                     self._last_web_error = None
                     return True
                 if "INCORRECT" in upper:
-                    self._last_web_error = "Incorrect gprs.gr username or password."
+                    self._last_web_error = f"Incorrect username or password for {self.host_label}."
                 elif raw:
                     self._last_web_error = f"Unexpected web login response: {raw[:120]}"
                 else:
-                    self._last_web_error = "Empty web login response from gprs.gr."
+                    self._last_web_error = f"Empty web login response from {self.host_label}."
         except Exception as e:
             self._last_web_error = f"Web login request failed: {e}"
             log.debug("GPS web login failed: %s", e)
@@ -408,11 +419,11 @@ class GprsGrClient:
                         return rows_count
                     if not csv_bytes:
                         self._last_web_error = (
-                            f"gprs.gr returned an empty export for IMEI '{target_imei}' "
+                            f"{self.host_label} returned an empty export for IMEI '{target_imei}' "
                             "(check that the 15-digit IMEI belongs to this account)."
                         )
                     else:
-                        self._last_web_error = f"Unexpected export response from gprs.gr: {text_sample[:120]}"
+                        self._last_web_error = f"Unexpected export response from {self.host_label}: {text_sample[:120]}"
                 else:
                     self._last_web_error = f"Web export returned HTTP {resp.status}."
         except Exception as e:
@@ -678,7 +689,7 @@ class GprsGrClient:
             if web_devs and not any(d.get("imei") == target_imei for d in web_devs):
                 avail = ", ".join(f"{d.get('name', '?')} ({d.get('imei', '?')})" for d in web_devs)
                 raise RuntimeError(
-                    f"IMEI '{target_imei}' was not found in your gprs.gr account. "
+                    f"IMEI '{target_imei}' was not found in your {self.host_label} account. "
                     f"Available devices: {avail}"
                 )
 
