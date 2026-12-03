@@ -20,6 +20,14 @@
 - `installer/` — `installer.py`, `uninstaller.py`, `ToyotaDiagnosticStudio_Setup.spec`
 
 ## Πρόσφατες Ενημερώσεις
+- **2026-12-03 · Έλεγχος υπάρχοντος catalog (`toyota_catalog.py`, `toyota_studio.py`, `toyota_i18n.py`, `test_updater.py`)**:
+  - Η `find_catalog_db()` ελέγχει επιπλέον το `os.getcwd()` και προστέθηκε η `verify_catalog_sha256()`.
+  - Η `download_catalog()` (όταν δεν δίνεται ρητό `dest_path`) και η `on_download_catalog()` στις Ρυθμίσεις ελέγχουν αν υπάρχει ήδη έγκυρο `catalog.sqlite` στο path εγκατάστασης, παραλείποντας την εκ νέου λήψη (~329 MB).
+  - Προστέθηκαν 2 unit tests στο `test_updater.py` (**166** tests OK).
+- **2026-12-03 · Ονομασίες καλωδίων OBD / OBD/CAN (`toyota_adapter.py`, `toyota_studio.py`, `toyota_gui_extensions.py`, `toyota_i18n.py`, `test_adapter.py`)**:
+  - Το `Xhorse` εμφανίζεται πλέον ως **`OBD`** και το `Comma Panda` ως **`OBD/CAN`** (`ADAPTER_LABELS`, header badge, Vehicle Manager/VIN dialogs, About, Settings & status messages).
+  - Προστέθηκε κουμπί **`ⓘ`** δίπλα στο badge καλωδίου στο header και στο Settings card `Hardware Adapter & Drivers` που εξηγεί ποιο καλώδιο αντιστοιχεί σε κάθε περίπτωση.
+  - Προστέθηκε `adapter_type_from_label` + test στο `test_adapter.py` (164 unit tests OK).
 - **2026-12-03 · UI Labels & Reports (`toyota_i18n.py`, `toyota_studio.py`, `toyota_analyzer.py`)**:
   - Ο τίτλος παραθύρου/About έγινε `Toyota Diagnostic Suite Pro`, το κουμπί σύνδεσης `Connect` (`Σύνδεση`), το γράφημα τάσης `ECU Voltage` (`Τάση ECU`), και τα κουμπιά στο Analysis & GPS `Sync` και `Custom`.
   - Αφαιρέθηκαν οι αναφορές σε `EMPS` (π.χ. `EPS` σε generic ECU labels, γενικά μηνύματα τάσης χωρίς EMPS) και `air/vacuum leak` από μενού, γραφήματα και αναφορές (HTML, text, in-app).

@@ -6,7 +6,9 @@ import unittest
 from fake_j2534 import FakeJ2534
 
 from toyota_adapter import (
-    ISO15765, ISO9141, START_OF_MESSAGE, TX_INDICATION, TX_MSG_TYPE, J2534Adapter,
+    ADAPTER_LABELS, ADAPTER_PANDA, ADAPTER_XHORSE,
+    ISO15765, ISO9141, START_OF_MESSAGE, TX_INDICATION, TX_MSG_TYPE,
+    J2534Adapter, adapter_type_from_label,
 )
 
 ID_7E8 = [0x00, 0x00, 0x07, 0xE8]
@@ -114,6 +116,16 @@ class AutoConnectTests(unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual(adapter.active_protocol, ISO15765)
         self.assertEqual(fake.sent, [])
+
+
+class AdapterLabelTests(unittest.TestCase):
+    def test_labels_and_lookup(self):
+        self.assertEqual(ADAPTER_LABELS[ADAPTER_XHORSE], "OBD")
+        self.assertEqual(ADAPTER_LABELS[ADAPTER_PANDA], "OBD/CAN")
+        self.assertEqual(adapter_type_from_label("OBD"), ADAPTER_XHORSE)
+        self.assertEqual(adapter_type_from_label("OBD/CAN"), ADAPTER_PANDA)
+        self.assertEqual(adapter_type_from_label("Comma Panda"), ADAPTER_PANDA)
+        self.assertEqual(adapter_type_from_label(""), ADAPTER_XHORSE)
 
 
 if __name__ == "__main__":

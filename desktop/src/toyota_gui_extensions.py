@@ -19,7 +19,7 @@ from tkinter import ttk, messagebox
 
 from toyota_catalog import get_catalog, is_catalog_available, download_catalog
 from toyota_vehicles import get_vehicle_registry, decode_vin, infer_engine_cc_from_text, get_profile_fuel_specs
-from toyota_adapter import ADAPTER_XHORSE, ADAPTER_PANDA, ADAPTER_LABELS
+from toyota_adapter import ADAPTER_XHORSE, ADAPTER_PANDA, ADAPTER_LABELS, adapter_type_from_label
 from toyota_customize import get_customize_manager
 from toyota_i18n import t, get_language
 
@@ -551,7 +551,7 @@ class VehicleSetupDialog(tk.Toplevel):
 
         proto_sel = self.cmb_protocol.get()
         proto = "K-LINE" if "K-LINE" in proto_sel else ("CAN" if "CAN" in proto_sel else "AUTO")
-        adap = ADAPTER_PANDA if "Panda" in self.cmb_adapter.get() else ADAPTER_XHORSE
+        adap = adapter_type_from_label(self.cmb_adapter.get())
 
         vtype = None
         if self.catalog.is_open() and model:
@@ -901,7 +901,7 @@ class VehicleManagerDialog(tk.Toplevel):
         proto = "K-LINE" if "K-LINE" in proto_sel else ("CAN" if "CAN" in proto_sel else "AUTO")
 
         adap_sel = self.cmb_adapter.get()
-        adap = ADAPTER_PANDA if "Panda" in adap_sel else ADAPTER_XHORSE
+        adap = adapter_type_from_label(adap_sel)
 
         # Εύρεση vehicle_type από το catalog
         vtype = None

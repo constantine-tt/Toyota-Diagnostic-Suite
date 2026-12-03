@@ -136,8 +136,8 @@ TRANSLATIONS = {
         "status_probe_done": "ECU Probe ({veh}): {proto} | Mode21={m21} | ActiveTests={m30}",
         "status_reconnecting_msg": "K-Line lost (engine off?). Waiting for automatic 5-Baud reconnect...",
         "status_disconnected_msg": "Disconnected.",
-        "status_connecting_panda": "Connecting to Comma Panda (High-Speed CAN)...",
-        "status_connecting_xhorse": "Connecting to Xhorse Mini VCI ({proto})...",
+        "status_connecting_panda": "Connecting via OBD/CAN (High-Speed CAN)...",
+        "status_connecting_xhorse": "Connecting via OBD ({proto})...",
         "status_active_vehicle": "Active vehicle: {name}",
         "status_catalog_loaded": "Official Toyota catalog loaded successfully!",
         "status_drivers_refreshed": "Drivers and catalog status refreshed.",
@@ -367,8 +367,19 @@ TRANSLATIONS = {
         "fleet_no_vin": "Not registered",
         "fleet_btn": "⚙️ Open Multi-Vehicle Manager...",
         "adap_title": "🔌 Hardware Adapter & Drivers",
-        "adap_desc": "Select your diagnostic adapter and install the required drivers with 1 click.",
-        "xh_title": "1. Xhorse Mini VCI (J2534 PassThru)",
+        "adap_desc": "Select your diagnostic cable (OBD or OBD/CAN) and install the required drivers with 1 click.",
+        "adap_info_title": "Diagnostic Cable Types (OBD vs OBD/CAN)",
+        "adap_info_body": (
+            "• OBD  →  Xhorse Mini VCI (J2534 PassThru / MVCI32.dll)\n"
+            "  Supports both K-Line (ISO 9141-2, KWP2000, M-OBD) for older Toyota/Lexus "
+            "models and High-Speed CAN (ISO 15765-4) for newer models.\n\n"
+            "• OBD/CAN  →  Comma Panda (Direct USB CAN)\n"
+            "  Supports High-Speed CAN (ISO 15765-4, 500 kbps) for CAN-equipped Toyota/Lexus "
+            "models (2005+)."
+        ),
+        "adap_toggle_title": "Cable Selection",
+        "adap_toggle_msg": "Preferred cable set to: {label}",
+        "xh_title": "1. OBD — Xhorse Mini VCI (J2534 PassThru)",
         "xh_ok": "🟢 Installed",
         "xh_missing": "🔴 Not found",
         "xh_btn": "⚡ 1-Click Install Xhorse Driver",
@@ -400,7 +411,7 @@ TRANSLATIONS = {
         "cable_use_sci": "Legacy Chrysler only (not used by Toyota)",
         "cable_summary_ok": "💡 Summary: Cable is 100% functional and supports both K-Line (older Toyota) and CAN / ISO 15765-2 (newer Toyota, VIN, UDS, Customizations). Click «🟢 Connect» to start.",
         "cable_summary_partial": "💡 Summary: J2534 interface responded, but some expected Toyota protocols were unavailable.",
-        "pd_title": "2. Comma Panda (Direct USB CAN)",
+        "pd_title": "2. OBD/CAN — Comma Panda (Direct USB CAN)",
         "pd_ok": "🟢 Ready",
         "pd_pkg": "🟡 Package OK (no USB)",
         "pd_missing": "🔴 Not found",
@@ -409,6 +420,9 @@ TRANSLATIONS = {
         "cat_ok": "🟢 Installed ({mb:.1f} MB) - 6,400+ ECUs, 290+ Models",
         "cat_missing": "🔴 Missing (Required for Customizations & Advanced PIDs)",
         "cat_btn": "📥 Download / Update Catalog from GitHub...",
+        "cat_already_t": "Toyota Catalog",
+        "cat_already_m": "Official Toyota catalog is already installed and verified:\n{path}\n({mb:.1f} MB)\n\nNo download needed.",
+        "cat_recheck_m": "A catalog file already exists at:\n{path}\n({mb:.1f} MB)\n\nIts checksum differs from the latest upstream file. Download and replace it?",
         "gps_card_title": "🌐 GPS Tracking Platform Integration (gprs.gr / Skytrack API)",
         "gps_lbl_user": "Username:",
         "gps_lbl_pass": "Password:",
@@ -527,8 +541,8 @@ TRANSLATIONS = {
         "status_probe_done": "ECU Probe ({veh}): {proto} | Mode21={m21} | ActiveTests={m30}",
         "status_reconnecting_msg": "Χάθηκε το K-Line (σβηστός κινητήρας;). Αναμονή για αυτόματο 5-Baud reconnect...",
         "status_disconnected_msg": "Αποσυνδέθηκε.",
-        "status_connecting_panda": "Σύνδεση με Comma Panda (High-Speed CAN)...",
-        "status_connecting_xhorse": "Σύνδεση με Xhorse Mini VCI ({proto})...",
+        "status_connecting_panda": "Σύνδεση μέσω OBD/CAN (High-Speed CAN)...",
+        "status_connecting_xhorse": "Σύνδεση μέσω OBD ({proto})...",
         "status_active_vehicle": "Ενεργό όχημα: {name}",
         "status_catalog_loaded": "Ο επίσημος κατάλογος Toyota φορτώθηκε επιτυχώς!",
         "status_drivers_refreshed": "Η κατάσταση των οδηγών και του καταλόγου ανανεώθηκε.",
@@ -758,8 +772,19 @@ TRANSLATIONS = {
         "fleet_no_vin": "Μη καταχωρημένο",
         "fleet_btn": "⚙️ Άνοιγμα Διαχειριστή Οχημάτων (Multi-Vehicle Manager)...",
         "adap_title": "🔌 Επιλογή & Drivers Hardware Adapter",
-        "adap_desc": "Επιλέξτε τη διαγνωστική συσκευή που χρησιμοποιείτε και εγκαταστήστε τους απαιτούμενους οδηγούς με 1 κλικ.",
-        "xh_title": "1. Xhorse Mini VCI (J2534 PassThru)",
+        "adap_desc": "Επιλέξτε τον τύπο καλωδίου (OBD ή OBD/CAN) και εγκαταστήστε τους απαιτούμενους οδηγούς με 1 κλικ.",
+        "adap_info_title": "Τύποι Καλωδίων (OBD vs OBD/CAN)",
+        "adap_info_body": (
+            "• OBD  →  Xhorse Mini VCI (J2534 PassThru / MVCI32.dll)\n"
+            "  Υποστηρίζει K-Line (ISO 9141-2, KWP2000, M-OBD) για παλαιότερα Toyota/Lexus "
+            "καθώς και High-Speed CAN (ISO 15765-4) για νεότερα μοντέλα.\n\n"
+            "• OBD/CAN  →  Comma Panda (Direct USB CAN)\n"
+            "  Υποστηρίζει High-Speed CAN (ISO 15765-4, 500 kbps) για οχήματα Toyota/Lexus "
+            "με δίαυλο CAN (2005+)."
+        ),
+        "adap_toggle_title": "Επιλογή Καλωδίου",
+        "adap_toggle_msg": "Ορίστηκε ως προτιμώμενο καλώδιο: {label}",
+        "xh_title": "1. OBD — Xhorse Mini VCI (J2534 PassThru)",
         "xh_ok": "🟢 Εγκατεστημένο",
         "xh_missing": "🔴 Δεν βρέθηκε",
         "xh_btn": "⚡ 1-Click Install Xhorse Driver",
@@ -791,7 +816,7 @@ TRANSLATIONS = {
         "cable_use_sci": "Μόνο παλιά Chrysler — δεν χρειάζεται στα Toyota",
         "cable_summary_ok": "💡 Συμπέρασμα: Το καλώδιο είναι 100% λειτουργικό και υποστηρίζει τόσο K-Line (παλαιότερα Toyota) όσο και CAN / ISO 15765-2 (νεότερα Toyota, VIN, UDS, Customizations). Πατήστε «🟢 Σύνδεση».",
         "cable_summary_partial": "💡 Συμπέρασμα: Το interface απάντησε, αλλά λείπουν ορισμένα αναμενόμενα πρωτόκολλα Toyota.",
-        "pd_title": "2. Comma Panda (Direct USB CAN)",
+        "pd_title": "2. OBD/CAN — Comma Panda (Direct USB CAN)",
         "pd_ok": "🟢 Έτοιμο",
         "pd_pkg": "🟡 Πακέτο OK (χωρίς USB)",
         "pd_missing": "🔴 Δεν βρέθηκε",
@@ -800,6 +825,9 @@ TRANSLATIONS = {
         "cat_ok": "🟢 Εγκατεστημένος ({mb:.1f} MB) - 6.400+ ECUs, 290+ Μοντέλα",
         "cat_missing": "🔴 Λείπει (Απαιτείται για Customizations & Advanced PIDs)",
         "cat_btn": "📥 Λήψη / Ενημέρωση Καταλόγου από GitHub...",
+        "cat_already_t": "Κατάλογος Toyota",
+        "cat_already_m": "Ο επίσημος κατάλογος Toyota υπάρχει ήδη έγκυρος στον φάκελο εγκατάστασης:\n{path}\n({mb:.1f} MB)\n\nΔεν χρειάζεται εκ νέου λήψη.",
+        "cat_recheck_m": "Υπάρχει ήδη αρχείο καταλόγου στη διαδρομή:\n{path}\n({mb:.1f} MB)\n\nΤο checksum του διαφέρει από την τελευταία έκδοση. Θέλετε να κατέβει ξανά και να αντικατασταθεί;",
         "gps_card_title": "🌐 Διασύνδεση Πλατφόρμας GPS Tracking (gprs.gr / Skytrack API)",
         "gps_lbl_user": "Username:",
         "gps_lbl_pass": "Password:",

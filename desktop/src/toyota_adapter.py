@@ -31,9 +31,17 @@ ADAPTER_XHORSE = "xhorse"
 ADAPTER_PANDA = "panda"
 
 ADAPTER_LABELS = {
-    ADAPTER_XHORSE: "Xhorse Mini VCI (J2534 PassThru)",
-    ADAPTER_PANDA: "Comma Panda (USB High-Speed CAN)"
+    ADAPTER_XHORSE: "OBD",
+    ADAPTER_PANDA: "OBD/CAN",
 }
+
+
+def adapter_type_from_label(label: str) -> str:
+    """Resolve internal adapter key ('xhorse' or 'panda') from a display label."""
+    txt = (label or "").strip().lower()
+    if txt == ADAPTER_LABELS[ADAPTER_PANDA].lower() or "can" in txt or "panda" in txt:
+        return ADAPTER_PANDA
+    return ADAPTER_XHORSE
 
 # J2534 Protocols
 PROTOCOL_ISO9141 = 3

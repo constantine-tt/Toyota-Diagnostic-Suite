@@ -843,7 +843,7 @@ class AboutDialog(tk.Toplevel):
         hw_box = tk.Frame(body, bg="#090d16")
         hw_box.pack(fill=tk.X, pady=(0, 8))
 
-        hw_items = [("Xhorse Mini VCI", "#0284c7"), ("Comma Panda CAN", "#059669"), ("J2534 PassThru", "#7c3aed"), ("Teltonika FMB920", "#d97706")]
+        hw_items = [("OBD", "#0284c7"), ("OBD/CAN", "#059669"), ("J2534 PassThru", "#7c3aed"), ("Teltonika FMB920", "#d97706")]
         for name, col in hw_items:
             tk.Label(hw_box, text=f"• {name}", font=("Segoe UI", 8, "bold"), fg="#ffffff", bg=col, padx=8, pady=2).pack(side=tk.LEFT, padx=3)
 
@@ -1164,10 +1164,31 @@ class ToyotaStudioApp(tk.Tk):
             initial_vin=self.active_vehicle.get("vin", "")
         )
 
+    def on_download_catalog(self):
+        """Check if catalog.sqlite is already installed before opening the downloader."""
+        cat_file = toyota_catalog.find_catalog_db()
+        if cat_file:
+            sz_mb = os.path.getsize(cat_file) / (1024 * 1024)
+            if toyota_catalog.verify_catalog_sha256(cat_file):
+                messagebox.showinfo(t("cat_already_t"), t("cat_already_m", path=cat_file, mb=sz_mb))
+                self.on_catalog_downloaded()
+                return
+            if not messagebox.askyesno(t("cat_already_t"), t("cat_recheck_m", path=cat_file, mb=sz_mb)):
+                return
+        CatalogDownloadDialog(self, on_complete_callback=self.on_catalog_downloaded)
+
     def on_catalog_downloaded(self):
         if hasattr(self, "tab_customize"):
             self.tab_customize.reload_items()
         self.lbl_status_msg.configure(text=t("status_catalog_loaded"))
+
+    def _adapter_badge_text(self) -> str:
+        """Return the short header badge label ('🔌 OBD' or '🔌 OBD/CAN')."""
+        return f"🔌 {ADAPTER_LABELS.get(self.selected_adapter_type, 'OBD')}"
+
+    def on_show_adapter_info(self):
+        """Show which physical cable each adapter label ('OBD' vs 'OBD/CAN') refers to."""
+        messagebox.showinfo(t("adap_info_title"), t("adap_info_body"))
 
     def on_header_vehicle_changed(self, event=None):
         sel_name = self.cmb_active_vehicle.get()
@@ -1199,8 +1220,7 @@ class ToyotaStudioApp(tk.Tk):
         proto_txt = vehicle.get("protocol", "AUTO")
         self.lbl_proto_badge.configure(text=f"[{proto_txt}]")
 
-        adap_name = "Xhorse J2534" if self.selected_adapter_type == ADAPTER_XHORSE else "Comma Panda"
-        self.btn_adapter_badge.configure(text=f"🔌 {adap_name}")
+        self.btn_adapter_badge.configure(text=self._adapter_badge_text())
 
         if hasattr(self, "lbl_active_veh_card") and self.lbl_active_veh_card.winfo_exists():
             self.lbl_active_veh_card.configure(
@@ -1227,9 +1247,9 @@ class ToyotaStudioApp(tk.Tk):
             self.active_vehicle = act
             self.vehicle_registry.save()
 
-        adap_name = "Xhorse J2534" if self.selected_adapter_type == ADAPTER_XHORSE else "Comma Panda"
-        self.btn_adapter_badge.configure(text=f"🔌 {adap_name}")
-        messagebox.showinfo("Επιλογή Adapter", f"Ορίστηκε ως προτιμώμενο καλώδιο: {ADAPTER_LABELS[self.selected_adapter_type]}")
+        self.btn_adapter_badge.configure(text=self._adapter_badge_text())
+        lbl = ADAPTER_LABELS.get(self.selected_adapter_type, "OBD")
+        messagebox.showinfo(t("adap_toggle_title"), t("adap_toggle_msg", label=lbl))
 
     def load_vehicle_profile(self):
         return self.vehicle_registry.get_active()
@@ -1352,8 +1372,13 @@ class ToyotaStudioApp(tk.Tk):
         self.apply_hover(btn_vin_dec, "#1e293b", "#334155")
 
         # Hardware Adapter & Protocol Badges on right of Row 2
-        adap_name = "Xhorse J2534" if self.selected_adapter_type == ADAPTER_XHORSE else "Comma Panda"
-        self.btn_adapter_badge = tk.Button(v_box, text=f"🔌 {adap_name}", font=("Segoe UI", 8, "bold"),
+        self.btn_adapter_info = tk.Button(v_box, text="ⓘ", font=("Segoe UI", 9, "bold"),
+                                          fg="#38bdf8", bg="#1e293b", activebackground="#334155", activeforeground="#ffffff",
+                                          padx=6, pady=1, relief="flat", cursor="hand2", command=self.on_show_adapter_info)
+        self.btn_adapter_info.pack(side=tk.RIGHT, padx=(4, 0))
+        self.apply_hover(self.btn_adapter_info, "#1e293b", "#334155")
+
+        self.btn_adapter_badge = tk.Button(v_box, text=self._adapter_badge_text(), font=("Segoe UI", 8, "bold"),
                                            fg="#34d399", bg="#064e3b", activebackground="#047857", activeforeground="#ffffff",
                                            padx=8, pady=1, relief="flat", cursor="hand2", command=self.on_toggle_adapter_type)
         self.btn_adapter_badge.pack(side=tk.RIGHT)
@@ -2074,7 +2099,14 @@ class ToyotaStudioApp(tk.Tk):
         f_adap.pack(fill=tk.X, pady=(0, 8))
         tk.Frame(f_adap, bg="#10b981", height=3).pack(fill=tk.X, side=tk.TOP, pady=(0, 6))
 
-        self.bind_i18n(tk.Label(f_adap, text=t("adap_title"), font=("Segoe UI", 11, "bold"), fg="#10b981", bg="#131e32"), "adap_title").pack(anchor="w")
+        adap_hdr = tk.Frame(f_adap, bg="#131e32")
+        adap_hdr.pack(fill=tk.X)
+        self.bind_i18n(tk.Label(adap_hdr, text=t("adap_title"), font=("Segoe UI", 11, "bold"), fg="#10b981", bg="#131e32"), "adap_title").pack(side=tk.LEFT)
+        btn_adap_info = tk.Button(adap_hdr, text="ⓘ", font=("Segoe UI", 9, "bold"),
+                                  fg="#38bdf8", bg="#1e293b", activebackground="#334155", activeforeground="#ffffff",
+                                  padx=6, pady=0, relief="flat", cursor="hand2", command=self.on_show_adapter_info)
+        btn_adap_info.pack(side=tk.LEFT, padx=(8, 0))
+        self.apply_hover(btn_adap_info, "#1e293b", "#334155")
         self.bind_i18n(tk.Label(f_adap, text=t("adap_desc"),
                  font=("Segoe UI", 9), fg="#94a3b8", bg="#131e32"), "adap_desc").pack(anchor="w", pady=(2, 6))
 
@@ -2142,7 +2174,7 @@ class ToyotaStudioApp(tk.Tk):
 
         btn_dl_cat = self.bind_i18n(tk.Button(f_cat, text=t("cat_btn"), font=("Segoe UI", 9, "bold"),
                                bg="#4f46e5", fg="#ffffff", padx=12, pady=4, relief="flat", cursor="hand2",
-                               command=lambda: CatalogDownloadDialog(self, on_complete_callback=self.on_catalog_downloaded)), "cat_btn")
+                               command=self.on_download_catalog), "cat_btn")
         btn_dl_cat.pack(anchor="w")
         self.apply_hover(btn_dl_cat, "#4f46e5", "#6366f1")
 
