@@ -44,35 +44,28 @@ def _candidate_profile_paths():
     return unique
 
 
-def get_language() -> str:
-    """Load the saved UI language ('en' or 'el'). Defaults to 'en'."""
-    global _current_lang
-    if _current_lang in SUPPORTED_LANGUAGES:
-        return _current_lang
-
+def _load_profile_prefs() -> dict:
+    """Load persisted UI preferences from the first readable vehicle_profile.json."""
     for path in _candidate_profile_paths():
         if os.path.exists(path):
             try:
                 with open(path, "r", encoding="utf-8") as f:
                     data = json.load(f)
-                lang = data.get("language", DEFAULT_LANGUAGE)
-                if lang in SUPPORTED_LANGUAGES:
-                    _current_lang = lang
-                    return lang
+                if isinstance(data, dict):
+                    return data
             except Exception:
                 pass
-
-    _current_lang = DEFAULT_LANGUAGE
-    return _current_lang
+    return {}
 
 
-def set_language(lang: str) -> str:
-    """Persist the selected language ('en' or 'el') and update cache."""
-    global _current_lang
-    if lang not in SUPPORTED_LANGUAGES:
-        lang = DEFAULT_LANGUAGE
-    _current_lang = lang
+def get_app_pref(key: str, default=None):
+    """Read a persisted application preference from vehicle_profile.json."""
+    data = _load_profile_prefs()
+    return data.get(key, default)
 
+
+def set_app_pref(key: str, value) -> None:
+    """Persist an application preference in vehicle_profile.json across candidate paths."""
     candidates = _candidate_profile_paths()
     wrote_any = False
     for path in candidates:
@@ -84,7 +77,7 @@ def set_language(lang: str) -> str:
                     data = {}
             except Exception:
                 data = {}
-            data["language"] = lang
+            data[key] = value
             try:
                 os.makedirs(os.path.dirname(path), exist_ok=True)
                 with open(path, "w", encoding="utf-8") as f:
@@ -98,24 +91,47 @@ def set_language(lang: str) -> str:
         try:
             os.makedirs(os.path.dirname(target), exist_ok=True)
             with open(target, "w", encoding="utf-8") as f:
-                json.dump({"vehicle_name": "Toyota VVT-i", "language": lang}, f, indent=2, ensure_ascii=False)
+                json.dump({"vehicle_name": "Toyota VVT-i", key: value}, f, indent=2, ensure_ascii=False)
         except Exception:
             pass
 
+
+def get_language() -> str:
+    """Load the saved UI language ('en' or 'el'). Defaults to 'en'."""
+    global _current_lang
+    if _current_lang in SUPPORTED_LANGUAGES:
+        return _current_lang
+
+    lang = get_app_pref("language", DEFAULT_LANGUAGE)
+    if lang in SUPPORTED_LANGUAGES:
+        _current_lang = lang
+        return lang
+
+    _current_lang = DEFAULT_LANGUAGE
+    return _current_lang
+
+
+def set_language(lang: str) -> str:
+    """Persist the selected language ('en' or 'el') and update cache."""
+    global _current_lang
+    if lang not in SUPPORTED_LANGUAGES:
+        lang = DEFAULT_LANGUAGE
+    _current_lang = lang
+    set_app_pref("language", lang)
     return lang
 
 
 TRANSLATIONS = {
     "en": {
         # Window & Header
-        "app_title": "Toyota Diagnostic Suite Pro (J2534 PassThru & CAN)",
+        "app_title": "Toyota Diagnostic Suite Pro",
         "hdr_vehicle": "🚗 Vehicle:",
         "status_disconnected": "● DISCONNECTED",
         "status_connecting": "● CONNECTING...",
         "status_probing": "● PROBING ECU...",
         "status_reconnecting": "● RECONNECTING K-LINE...",
         "status_hardware": "● J2534 HARDWARE ONLINE",
-        "btn_connect": "🟢 Connect Hardware",
+        "btn_connect": "🟢 Connect",
         "btn_disconnect": "🔴 Disconnect",
         "btn_about": "ℹ️ About",
 
@@ -128,7 +144,7 @@ TRANSLATIONS = {
         "tab_setup": "  🛠️ Settings  ",
 
         # Statusbar
-        "status_ready": "⚡ Ready. Select «Connect Hardware» to start.",
+        "status_ready": "⚡ Ready. Select «Connect» to start.",
         "status_connected": "Connected successfully ({mode}).",
         "status_probe_hint": " Active Tests / Mode 21 not detected yet: run «Re-Probe ECU» in Settings (takes about a minute).",
         "log_need_connection": "Wait until the status shows Connected before starting a log. Nothing is recorded while connecting.",
@@ -136,8 +152,8 @@ TRANSLATIONS = {
         "status_probe_done": "ECU Probe ({veh}): {proto} | Mode21={m21} | ActiveTests={m30}",
         "status_reconnecting_msg": "K-Line lost (engine off?). Waiting for automatic 5-Baud reconnect...",
         "status_disconnected_msg": "Disconnected.",
-        "status_connecting_panda": "Connecting to Comma Panda (High-Speed CAN)...",
-        "status_connecting_xhorse": "Connecting to Xhorse Mini VCI ({proto})...",
+        "status_connecting_panda": "Connecting via OBD/CAN (High-Speed CAN)...",
+        "status_connecting_xhorse": "Connecting via OBD ({proto})...",
         "status_active_vehicle": "Active vehicle: {name}",
         "status_catalog_loaded": "Official Toyota catalog loaded successfully!",
         "status_drivers_refreshed": "Drivers and catalog status refreshed.",
@@ -146,6 +162,7 @@ TRANSLATIONS = {
 
         # Tab 1: Telemetry
         "chk_fast": "⚡ FAST MODE (6 PIDs, ~1.2 Hz)",
+        "chk_always_log": "Always log when connected",
         "btn_log_start": "▶️ Start CSV Logging",
         "btn_log_stop": "⏹️ Stop Logging",
         "log_idle": "Logging: Inactive",
@@ -174,7 +191,7 @@ TRANSLATIONS = {
         "mode_info_v_enh_fast": "5 Mode 01 + 8 core Mode 21 (VVT, Knock, Inj PW, A/F)",
         "mode_info_v_enh_full": "11 Mode 01 + all 36 Mode 21 PIDs",
         "mode_info_r_best": "Best for",
-        "mode_info_v_best_fast": "WOT pulls, advance/knock checks, MAF/IDC curve, EMPS sags",
+        "mode_info_v_best_fast": "WOT pulls, advance/knock checks, MAF/IDC curve, voltage sags",
         "mode_info_v_best_full": "General diagnostics, warm-up, OBD vs GPS speed, TPS & closed/open loop",
         "mode_info_close": "Close",
         "mode_info_hint": ("⚡ FAST = 6 PIDs @ ~1.2 Hz (no speed/load) · FULL = 10 PIDs @ ~0.7 Hz "
@@ -188,8 +205,8 @@ TRANSLATIONS = {
         "card_ect_t": "COOLANT TEMP (ECT)",
         "card_ect_s": "Coolant Sensor",
         "card_adv_t": "IGNITION ADV (°)",
-        "volt_sag_sub": "⚠️ EMPS SAG < 12.0V!",
-        "osc_volt": "⚡ ECU VOLTAGE OSCILLOSCOPE (V) - 12.0V Red Safety Line for EMPS Sags",
+        "volt_sag_sub": "⚠️ LOW VOLTAGE < 12.0V!",
+        "osc_volt": "⚡ ECU Voltage",
         "osc_dyn": "🏎️ RPM OSCILLOSCOPE (Green: RPM) & FUEL TRIM (Yellow: % with ±15% Limits)",
 
         # Tab 2: Health Check
@@ -219,7 +236,7 @@ TRANSLATIONS = {
         "dtc_clear_rejected": "Rejected",
         "dtc_clear_unconfirmed": "No acknowledgement",
         "dtc_clear_skipped": "Not attempted",
-        "dtc_scanning_status": "Running 5-ECU Health Check (EFI, EMPS, ABS, SRS, Immo)...",
+        "dtc_scanning_status": "Running 5-ECU Health Check (EFI, EPS, ABS, SRS, Immo)...",
         "dtc_done_faults": "Health Check complete: Found {n} fault code(s)!",
         "dtc_done_clean": "Health Check complete: All ECUs clean (0 faults)!",
         "dtc_done_no_resp": "Health Check complete: No ECU responded. Check ignition ON and cable connection.",
@@ -246,7 +263,7 @@ TRANSLATIONS = {
         "act_ac": "❄️ A/C Clutch (3x)",
         "act_mil": "💡 Test MIL Bulb (3x)",
         "act_evap": "💨 EVAP Purge VSV",
-        "act_emps": "⚠️ EMPS P/S Lamp",
+        "act_emps": "⚠️ EPS P/S Lamp",
         "act_console_title": "💻 TECHSTREAM MODE 0x30 CONSOLE",
         "act_ready": "Ready for testing",
         "act_sys_init": "[SYSTEM] Select any test to start a Techstream Mode 0x30 / KWP2000 command.\n",
@@ -303,8 +320,8 @@ TRANSLATIONS = {
         "btn_browse": "Browse...",
         "btn_latest": "Latest",
         "btn_auto": "Auto",
-        "btn_sync_obd": "☁️ Sync OBD",
-        "btn_dl_gps_range": "📅 Download GPS (Today/Yesterday)...",
+        "btn_sync_obd": "☁️ Sync",
+        "btn_dl_gps_range": "📅 Custom",
         "btn_run_an": "📊 Run Full Analysis",
         "btn_popout": "🔍 Open Full Window",
         "btn_export_txt": "💾 Export (.txt)",
@@ -361,21 +378,43 @@ TRANSLATIONS = {
         "lang_hint": "Changes apply immediately and are saved automatically.",
         "lang_switched_status": "Language changed to English.",
         "upd_btn": "🔄 Check for Updates...",
-        "fleet_title": "🚗 Fleet & Vehicle Profile Manager",
+        "fleet_title": "🚗 Vehicle Manager",
         "fleet_desc": "Save multiple vehicles, auto-cross-check VIN, and configure communication preferences.",
         "fleet_active": "Active: {name} | Protocol: {proto} | VIN: {vin}",
         "fleet_no_vin": "Not registered",
-        "fleet_btn": "⚙️ Open Multi-Vehicle Manager...",
-        "adap_title": "🔌 Hardware Adapter & Drivers",
-        "adap_desc": "Select your diagnostic adapter and install the required drivers with 1 click.",
-        "xh_title": "1. Xhorse Mini VCI (J2534 PassThru)",
+        "fleet_btn": "⚙️ Open Vehicle Manager...",
+        "adap_title": "🔌 Connection & Driver",
+        "adap_desc": "Choose 1. OBD or 2. OBD/CAN to install drivers or run a protocol support check. Click ⓘ for cable details.",
+        "adap_info_title": "Diagnostic Cable Types (OBD vs OBD/CAN)",
+        "adap_info_body": (
+            "• 1. OBD  →  Xhorse Mini VCI (J2534 PassThru / MVCI32.dll)\n"
+            "  Supports both K-Line (ISO 9141-2, KWP2000, M-OBD) for older Toyota/Lexus "
+            "models and High-Speed CAN (ISO 15765-4) for newer models.\n\n"
+            "• 2. OBD/CAN  →  Comma Panda (Direct USB CAN)\n"
+            "  Supports High-Speed CAN (ISO 15765-4, 500 kbps) for CAN-equipped Toyota/Lexus "
+            "models (2005+)."
+        ),
+        "adap_toggle_title": "Cable Selection",
+        "adap_toggle_msg": "Preferred cable set to: {label}",
+        "adap_refresh_btn": "🔄 Refresh",
+        "cable_conn_ok": "🟢 Connected",
+        "cable_conn_no": "🔴 Not connected",
+        "cable_drv_missing_m": "OBD driver (MVCI32.dll) is not installed.\n\nClick «⚡ 1-Click Install Driver» first.",
+        "cable_not_conn_t": "Cable Not Connected",
+        "cable_not_conn_m": "No OBD cable detected on USB.\n\nPlug your OBD cable into USB first, then try «🔎 Protocol Support Check» again.",
+        "cable_not_conn_confirm_m": (
+            "No FTDI/VCP USB cable port was detected in Windows Registry.\n\n"
+            "If your J2534 cable is already plugged in (using a non-VCP driver), click Yes to probe PassThru directly, "
+            "or No to cancel and connect the cable first."
+        ),
+        "xh_title": "1. OBD",
         "xh_ok": "🟢 Installed",
         "xh_missing": "🔴 Not found",
-        "xh_btn": "⚡ 1-Click Install Xhorse Driver",
-        "xh_scan_btn": "🔎 Scan Cable & Protocols",
-        "cable_card_title": "🔌 J2534 Cable Hardware Identity & Live Protocol Support",
-        "cable_empty": "No cable scan saved yet. Plug your Xhorse Mini VCI into USB and click «🔎 Scan Cable & Protocols».",
-        "cable_scanning": "Scanning Xhorse Mini VCI cable (Registry, USB port, Version, READ_VBATT, Protocols)...",
+        "xh_btn": "⚡ 1-Click Install Driver",
+        "xh_scan_btn": "🔎 Protocol Support Check",
+        "cable_card_title": "🔌 Protocol Support Check",
+        "cable_empty": "No protocol check saved yet. Connect your OBD cable and click «🔎 Protocol Support Check».",
+        "cable_scanning": "Running protocol support check (Registry, USB port, Version, READ_VBATT, Protocols)...",
         "cable_scan_done": "Cable scan completed and saved ({fw}).",
         "cable_lbl_dev": "Device Name (Registry):",
         "cable_lbl_port": "USB Port:",
@@ -398,55 +437,78 @@ TRANSLATIONS = {
         "cable_use_j1850_vpw": "Older GM / US vehicles",
         "cable_use_j1850_pwm": "Older Ford vehicles",
         "cable_use_sci": "Legacy Chrysler only (not used by Toyota)",
-        "cable_summary_ok": "💡 Summary: Cable is 100% functional and supports both K-Line (older Toyota) and CAN / ISO 15765-2 (newer Toyota, VIN, UDS, Customizations). Click «🟢 Connect Hardware» to start.",
+        "cable_summary_ok": "💡 Summary: Cable is 100% functional and supports both K-Line (older Toyota) and CAN / ISO 15765-2 (newer Toyota, VIN, UDS, Customizations). Click «🟢 Connect» to start.",
         "cable_summary_partial": "💡 Summary: J2534 interface responded, but some expected Toyota protocols were unavailable.",
-        "pd_title": "2. Comma Panda (Direct USB CAN)",
+        "pd_title": "2. OBD/CAN",
         "pd_ok": "🟢 Ready",
         "pd_pkg": "🟡 Package OK (no USB)",
         "pd_missing": "🔴 Not found",
-        "pd_btn": "⚡ 1-Click Install Panda Lib / Driver",
+        "pd_btn": "⚡ 1-Click Install Driver",
         "cat_title": "📦 Factory Toyota Catalog (catalog.sqlite)",
         "cat_ok": "🟢 Installed ({mb:.1f} MB) - 6,400+ ECUs, 290+ Models",
         "cat_missing": "🔴 Missing (Required for Customizations & Advanced PIDs)",
         "cat_btn": "📥 Download / Update Catalog from GitHub...",
-        "gps_card_title": "🌐 GPS Tracking Platform Integration (gprs.gr / Skytrack API)",
+        "cat_check_btn": "🔍 Check Locally",
+        "cat_local_missing_m": "No valid catalog.sqlite was found in the installation folder:\n{dirs}\n\nPlace catalog.sqlite inside one of these paths or click «Download / Update Catalog from GitHub...».",
+        "cat_already_t": "Toyota Catalog",
+        "cat_already_m": "Official Toyota catalog is already installed and verified:\n{path}\n({mb:.1f} MB)\n\nNo download needed.",
+        "cat_recheck_m": "A catalog file already exists at:\n{path}\n({mb:.1f} MB)\n\nIts checksum differs from the latest upstream file. Download and replace it?",
+        "gps_card_title": "🌐 GPS Tracking Platform Integration",
+        "gps_lbl_url": "API URL:",
         "gps_lbl_user": "Username:",
         "gps_lbl_pass": "Password:",
         "gps_lbl_imei": "IMEI / Vehicle:",
-        "gps_lbl_token": "API Token:",
+        "gps_lbl_token": "API Key:",
         "gps_btn_save": "💾 Save API Settings",
         "gps_btn_creds": "🔑 Change Credentials...",
         "gps_btn_test": "🔌 Test Connection & Find IMEI",
         "gps_btn_dl": "📅 Download GPS (Today/Yesterday/etc.)...",
         "scan_title": "🔬 Advanced PID & DID Scanner (Toyota Mode 21 & Mode 22 UDS)",
-        "scan_desc": "Brute-force discovery of proprietary parameters for the Denso ECU and EMPS power steering module.",
+        "scan_desc": "Brute-force discovery of proprietary parameters for the Engine ECU and Electric Power Steering (EPS).",
+        "scan_info_title": "What are Mode 01, Mode 21, Mode 22 & Mode 30?",
+        "scan_info_body": (
+            "• Mode 01 (Standard OBD-II Live Data):\n"
+            "  Universal SAE/ISO engine parameters (RPM, Speed, Coolant Temp, STFT/LTFT, MAF, Ignition Timing).\n"
+            "  Scanning A0–FF checks extended standard PIDs supported by your ECU.\n\n"
+            "• Mode 21 (Toyota Proprietary Data — K-Line / Older CAN):\n"
+            "  Manufacturer-specific Toyota/Lexus parameters not exposed in Mode 01 (e.g. battery/alternator state, "
+            "misfire counters, VVT angles, injector pulse widths, EPS data on K-Line ECUs).\n\n"
+            "• Mode 22 (UDS ReadDataByIdentifier — Newer CAN / EPS & EFI):\n"
+            "  Modern ISO 14229 (UDS) 2-byte Data Identifiers (DIDs) used by CAN-based Toyota ECUs (e.g. steering "
+            "torque/angle sensors, hybrid battery blocks, detailed actuator feedback).\n\n"
+            "• Mode 30 (Input/Output Active Control):\n"
+            "  Probes which live actuator test IDs (fan, fuel pump, VVT, injectors) the ECU accepts."
+        ),
         "scan_btn_21": "▶️ Scan Mode 21 PIDs (0x00-0x7F)",
-        "scan_btn_22": "▶️ Scan Mode 22 DIDs (EMPS & EFI)",
+        "scan_btn_22": "▶️ Scan Mode 22 DIDs (EPS & EFI)",
         "scan_btn_01_30": "▶️ Scan Mode 01 (A0-FF) & 30",
         "scan_btn_reprobe": "🔄 Re-Probe ECU",
         "scan_btn_open_log": "📄 Open App Log",
         "scan_chk_debug": "DEBUG",
+        "scan_chk_always_debug": "Always debug",
         "scan_log_missing": "App log file has not been created yet ({path}).",
         "scan_init_log": "[SETUP] Ready for advanced diagnostic scans.\n",
 
         # GPS Login Dialog
-        "gps_dlg_title": "🛰️ GPS Tracker Login (gprs.gr / Skytrack)",
-        "gps_dlg_hdr": "🛰️  GPS Tracker — Connection Credentials",
-        "gps_dlg_sub": "Enter your gprs.gr / Skytrack account credentials.\nSaved locally in .env (never in JSON config).",
+        "gps_dlg_title": "🛰️ GPS Tracking Platform Login",
+        "gps_dlg_hdr": "🛰️  GPS Tracking Platform — Connection Credentials",
+        "gps_dlg_sub": "Enter your GPS platform API URL and account credentials.\nSaved locally in .env (never in JSON config).",
+        "gps_dlg_url_lbl": "API URL:",
         "gps_dlg_show_pass": "Show password",
+        "gps_dlg_token_lbl": "API Key:",
         "gps_dlg_token_hint": "(Optional — used if username/password are not provided)",
         "gps_dlg_imei_lbl": "IMEI / Vehicle Name:",
         "gps_dlg_ok": "  ✅ Connect & Save  ",
         "gps_dlg_cancel": "  Cancel  ",
         "gps_dlg_footer": "Credentials are stored ONLY in .env — never in JSON config.",
         "gps_dlg_warn_t": "Incomplete Credentials",
-        "gps_dlg_warn_m": "Please enter at least Username/Password or API Token.",
+        "gps_dlg_warn_m": "Please enter an API URL and at least Username/Password or API Key.",
         "gps_creds_updated": "GPS credentials updated successfully (.env).",
 
         # GPS Download Dialog
-        "gps_dl_title": "📥 Standalone GPS Data Download (gprs.gr / Skytrack)",
-        "gps_dl_hdr": "🛰️ Standalone GPS Points Download (FMB920)",
-        "gps_dl_sub": "Download telemetry history from gprs.gr regardless of whether an OBD session ran.",
+        "gps_dl_title": "📥 Standalone GPS Data Download",
+        "gps_dl_hdr": "🛰️ Standalone GPS Points Download",
+        "gps_dl_sub": "Download telemetry history from your configured GPS platform regardless of whether an OBD session ran.",
         "gps_dl_veh": "Vehicle / IMEI:",
         "gps_dl_range": " 📅 Select Time Range ",
         "gps_dl_from": "From (Start):",
@@ -462,12 +524,12 @@ TRANSLATIONS = {
         "gps_dl_close": "Close",
 
         # About Dialog
-        "about_title": "About Toyota Diagnostic Suite",
+        "about_title": "About Toyota Diagnostic Suite Pro",
         "about_sub": "Specially crafted for Toyota / Lexus vehicles with K-Line & CAN bus protocols",
         "about_subsys": "Core Suite Subsystems:",
         "about_close": "Close",
         "about_f1": "Live Telemetry & Dual Digital Oscilloscopes (V_batt, RPM, Trims, MAF, ECT)",
-        "about_f2": "5-ECU Health Check (Denso EFI, EMPS Steering, ABS/VSC, SRS Airbags, Immobiliser)",
+        "about_f2": "5-ECU Health Check (EFI, EPS Steering, ABS/VSC, SRS Airbags, Immobiliser)",
         "about_f3": "Active Actuator Tests (Techstream Mode 0x30 / KWP2000)",
         "about_f4": "Factory Customizations (Techstream OEM Customizations via catalog.sqlite)",
         "about_f5": "Integrated Log & FMB920 GPS Tracker Analysis (Skytrack API & Voltage Sags)",
@@ -475,7 +537,7 @@ TRANSLATIONS = {
 
         # InAppReportViewer
         "rep_hdr_title": "📊 DIAGNOSTIC REPORT & TELEMETRY ANALYSIS",
-        "rep_v_danger": "⚠️ WARNING: VOLTAGE SAGS UNDER EMPS LOAD",
+        "rep_v_danger": "⚠️ WARNING: LOW VOLTAGE SAGS DETECTED",
         "rep_v_warn": "🟡 CAUTION: MILD DEVIATIONS (CHECK VOLTAGE/TRIMS)",
         "rep_v_ok": "🟢 SYSTEM HEALTHY: ALL READINGS WITHIN SPEC",
         "rep_meta": "Vehicle: {veh}  |  File: {file}  |  Samples: {n}",
@@ -499,14 +561,14 @@ TRANSLATIONS = {
 
     "el": {
         # Window & Header
-        "app_title": "Toyota Diagnostic Suite Pro (J2534 PassThru & CAN)",
+        "app_title": "Toyota Diagnostic Suite Pro",
         "hdr_vehicle": "🚗 Όχημα:",
         "status_disconnected": "● ΑΠΟΣΥΝΔΕΔΕΜΕΝΟ",
         "status_connecting": "● ΣΥΝΔΕΣΗ...",
         "status_probing": "● ΑΝΙΧΝΕΥΣΗ ECU...",
         "status_reconnecting": "● ΕΠΑΝΑΣΥΝΔΕΣΗ K-LINE...",
         "status_hardware": "● J2534 HARDWARE ONLINE",
-        "btn_connect": "🟢 Σύνδεση Hardware",
+        "btn_connect": "🟢 Σύνδεση",
         "btn_disconnect": "🔴 Αποσύνδεση",
         "btn_about": "ℹ️ About",
 
@@ -519,7 +581,7 @@ TRANSLATIONS = {
         "tab_setup": "  🛠️ Ρυθμίσεις  ",
 
         # Statusbar
-        "status_ready": "⚡ Έτοιμο. Επιλέξτε «Σύνδεση Hardware» για εκκίνηση.",
+        "status_ready": "⚡ Έτοιμο. Επιλέξτε «Σύνδεση» για εκκίνηση.",
         "status_connected": "Συνδέθηκε επιτυχώς ({mode}).",
         "status_probe_hint": " Active Tests / Mode 21 δεν έχουν ανιχνευθεί ακόμα: τρέξτε «Re-Probe ECU» στις Ρυθμίσεις (περίπου ένα λεπτό).",
         "log_need_connection": "Περιμένετε να δείξει «Συνδέθηκε» πριν ξεκινήσετε καταγραφή. Όσο γίνεται η σύνδεση δεν καταγράφεται τίποτα.",
@@ -527,8 +589,8 @@ TRANSLATIONS = {
         "status_probe_done": "ECU Probe ({veh}): {proto} | Mode21={m21} | ActiveTests={m30}",
         "status_reconnecting_msg": "Χάθηκε το K-Line (σβηστός κινητήρας;). Αναμονή για αυτόματο 5-Baud reconnect...",
         "status_disconnected_msg": "Αποσυνδέθηκε.",
-        "status_connecting_panda": "Σύνδεση με Comma Panda (High-Speed CAN)...",
-        "status_connecting_xhorse": "Σύνδεση με Xhorse Mini VCI ({proto})...",
+        "status_connecting_panda": "Σύνδεση μέσω OBD/CAN (High-Speed CAN)...",
+        "status_connecting_xhorse": "Σύνδεση μέσω OBD ({proto})...",
         "status_active_vehicle": "Ενεργό όχημα: {name}",
         "status_catalog_loaded": "Ο επίσημος κατάλογος Toyota φορτώθηκε επιτυχώς!",
         "status_drivers_refreshed": "Η κατάσταση των οδηγών και του καταλόγου ανανεώθηκε.",
@@ -537,6 +599,7 @@ TRANSLATIONS = {
 
         # Tab 1: Telemetry
         "chk_fast": "⚡ FAST MODE (6 PIDs, ~1,2 Hz)",
+        "chk_always_log": "Always log when connected",
         "btn_log_start": "▶️ Έναρξη Καταγραφής CSV",
         "btn_log_stop": "⏹️ Διακοπή Καταγραφής",
         "log_idle": "Καταγραφή: Ανενεργή",
@@ -565,7 +628,7 @@ TRANSLATIONS = {
         "mode_info_v_enh_fast": "5 Mode 01 + 8 βασικά Mode 21 (VVT, Knock, Inj PW, A/F)",
         "mode_info_v_enh_full": "11 Mode 01 + όλα τα 36 Mode 21 PIDs",
         "mode_info_r_best": "Ιδανικό για",
-        "mode_info_v_best_fast": "Πατήματα WOT, έλεγχο αβάνς/knock, καμπύλη MAF/IDC, EMPS sags",
+        "mode_info_v_best_fast": "Πατήματα WOT, έλεγχο αβάνς/knock, καμπύλη MAF/IDC, βυθίσεις τάσης",
         "mode_info_v_best_full": "Γενική διάγνωση, ζέσταμα κινητήρα, σύγκριση ταχυμέτρου OBD vs GPS, έλεγχο TPS & Closed/Open Loop",
         "mode_info_close": "Κλείσιμο",
         "mode_info_hint": ("⚡ FAST = 6 PIDs @ ~1,2 Hz (χωρίς ταχύτητα/φορτίο) · FULL = 10 PIDs @ ~0,7 Hz "
@@ -579,8 +642,8 @@ TRANSLATIONS = {
         "card_ect_t": "ΘΕΡΜΟΚΡΑΣΙΑ (ECT)",
         "card_ect_s": "Αισθητήρας Ψυκτικού",
         "card_adv_t": "ΑΒΑΝΣ (ADVANCE)",
-        "volt_sag_sub": "⚠️ ΒΥΘΙΣΗ EMPS < 12.0V!",
-        "osc_volt": "⚡ ΠΑΛΜΟΓΡΑΦΟΣ ΤΑΣΗΣ ECU (V) - Κόκκινη Γραμμή Ασφαλείας 12.0V για Βυθίσεις EMPS",
+        "volt_sag_sub": "⚠️ ΧΑΜΗΛΗ ΤΑΣΗ < 12.0V!",
+        "osc_volt": "⚡ Τάση ECU",
         "osc_dyn": "🏎️ ΠΑΛΜΟΓΡΑΦΟΣ ΣΤΡΟΦΩΝ (Πράσινο: RPM) & FUEL TRIM (Κίτρινο: % με Όρια ±15%)",
 
         # Tab 2: Health Check
@@ -610,7 +673,7 @@ TRANSLATIONS = {
         "dtc_clear_rejected": "Απορρίφθηκε",
         "dtc_clear_unconfirmed": "Χωρίς επιβεβαίωση",
         "dtc_clear_skipped": "Δεν επιχειρήθηκε",
-        "dtc_scanning_status": "Εκτέλεση Health Check 5 εγκεφάλων (EFI, EMPS, ABS, SRS, Immo)...",
+        "dtc_scanning_status": "Εκτέλεση Health Check 5 εγκεφάλων (EFI, EPS, ABS, SRS, Immo)...",
         "dtc_done_faults": "Health Check ολοκληρώθηκε: Εντοπίστηκαν {n} κωδικοί βλάβης!",
         "dtc_done_clean": "Health Check ολοκληρώθηκε: Όλοι οι εγκέφαλοι είναι καθαροί (0 βλάβες)!",
         "dtc_done_no_resp": "Health Check ολοκληρώθηκε: Κανένας εγκέφαλος δεν αποκρίθηκε. Ελέγξτε διακόπτη ON & καλώδιο.",
@@ -637,7 +700,7 @@ TRANSLATIONS = {
         "act_ac": "❄️ A/C Clutch (3x)",
         "act_mil": "💡 Test MIL Bulb (3x)",
         "act_evap": "💨 EVAP Purge VSV",
-        "act_emps": "⚠️ EMPS P/S Lamp",
+        "act_emps": "⚠️ EPS P/S Lamp",
         "act_console_title": "💻 ΚΟΝΣΟΛΑ TECHSTREAM MODE 0x30",
         "act_ready": "Έτοιμο για δοκιμή",
         "act_sys_init": "[SYSTEM] Επιλέξτε οποιοδήποτε τεστ για έναρξη εντολής Techstream Mode 0x30 / KWP2000.\n",
@@ -694,8 +757,8 @@ TRANSLATIONS = {
         "btn_browse": "Αναζήτηση...",
         "btn_latest": "Τελευταίο",
         "btn_auto": "Αυτόματο",
-        "btn_sync_obd": "☁️ Συγχρ. OBD",
-        "btn_dl_gps_range": "📅 Λήψη GPS (Σήμερα/Χθες)...",
+        "btn_sync_obd": "☁️ Sync",
+        "btn_dl_gps_range": "📅 Custom",
         "btn_run_an": "📊 Εκτέλεση Πλήρους Ανάλυσης",
         "btn_popout": "🔍 Προβολή σε Πλήρες Παράθυρο",
         "btn_export_txt": "💾 Εξαγωγή (.txt)",
@@ -752,21 +815,43 @@ TRANSLATIONS = {
         "lang_hint": "Οι αλλαγές εφαρμόζονται άμεσα και αποθηκεύονται αυτόματα.",
         "lang_switched_status": "Η γλώσσα άλλαξε σε Ελληνικά.",
         "upd_btn": "🔄 Έλεγχος για Ενημερώσεις...",
-        "fleet_title": "🚗 Διαχείριση Στόλου & Προφίλ Οχημάτων",
+        "fleet_title": "🚗 Vehicle Manager",
         "fleet_desc": "Αποθηκεύστε πολλαπλά αυτοκίνητα, διασταυρώστε αυτόματα το VIN και ορίστε προτιμήσεις επικοινωνίας.",
         "fleet_active": "Ενεργό: {name} | Πρωτόκολλο: {proto} | VIN: {vin}",
         "fleet_no_vin": "Μη καταχωρημένο",
-        "fleet_btn": "⚙️ Άνοιγμα Διαχειριστή Οχημάτων (Multi-Vehicle Manager)...",
-        "adap_title": "🔌 Επιλογή & Drivers Hardware Adapter",
-        "adap_desc": "Επιλέξτε τη διαγνωστική συσκευή που χρησιμοποιείτε και εγκαταστήστε τους απαιτούμενους οδηγούς με 1 κλικ.",
-        "xh_title": "1. Xhorse Mini VCI (J2534 PassThru)",
+        "fleet_btn": "⚙️ Άνοιγμα Vehicle Manager...",
+        "adap_title": "🔌 Connection & Driver",
+        "adap_desc": "Επιλέξτε 1. OBD ή 2. OBD/CAN για εγκατάσταση driver ή έλεγχο πρωτοκόλλων. Πατήστε ⓘ για λεπτομέρειες καλωδίων.",
+        "adap_info_title": "Τύποι Καλωδίων (OBD vs OBD/CAN)",
+        "adap_info_body": (
+            "• 1. OBD  →  Xhorse Mini VCI (J2534 PassThru / MVCI32.dll)\n"
+            "  Υποστηρίζει K-Line (ISO 9141-2, KWP2000, M-OBD) για παλαιότερα Toyota/Lexus "
+            "καθώς και High-Speed CAN (ISO 15765-4) για νεότερα μοντέλα.\n\n"
+            "• 2. OBD/CAN  →  Comma Panda (Direct USB CAN)\n"
+            "  Υποστηρίζει High-Speed CAN (ISO 15765-4, 500 kbps) για οχήματα Toyota/Lexus "
+            "με δίαυλο CAN (2005+)."
+        ),
+        "adap_toggle_title": "Επιλογή Καλωδίου",
+        "adap_toggle_msg": "Ορίστηκε ως προτιμώμενο καλώδιο: {label}",
+        "adap_refresh_btn": "🔄 Ανανέωση",
+        "cable_conn_ok": "🟢 Connected",
+        "cable_conn_no": "🔴 Not connected",
+        "cable_drv_missing_m": "Ο οδηγός OBD (MVCI32.dll) δεν είναι εγκατεστημένος.\n\nΠατήστε πρώτα «⚡ 1-Click Install Driver».",
+        "cable_not_conn_t": "Καλώδιο Μη Συνδεδεμένο",
+        "cable_not_conn_m": "Δεν εντοπίστηκε συνδεδεμένο καλώδιο OBD στο USB.\n\nΣυνδέστε πρώτα το καλώδιο OBD σε θύρα USB και δοκιμάστε ξανά το «🔎 Protocol Support Check».",
+        "cable_not_conn_confirm_m": (
+            "Δεν εντοπίστηκε θύρα USB FTDI/VCP στο Windows Registry.\n\n"
+            "Αν το καλώδιο J2534 είναι ήδη συνδεδεμένο (με άλλον driver), πατήστε «Ναι» για άμεσο έλεγχο PassThru, "
+            "ή «Όχι» για ακύρωση ώστε να το συνδέσετε πρώτα."
+        ),
+        "xh_title": "1. OBD",
         "xh_ok": "🟢 Εγκατεστημένο",
         "xh_missing": "🔴 Δεν βρέθηκε",
-        "xh_btn": "⚡ 1-Click Install Xhorse Driver",
-        "xh_scan_btn": "🔎 Έλεγχος Καλωδίου (Scan Cable)",
-        "cable_card_title": "🔌 Ταυτότητα Hardware & Δυνατότητες Πρωτοκόλλων Καλωδίου J2534",
-        "cable_empty": "Δεν υπάρχει αποθηκευμένη σάρωση καλωδίου. Συνδέστε το Xhorse Mini VCI στο USB και πατήστε «🔎 Έλεγχος Καλωδίου».",
-        "cable_scanning": "Γίνεται έλεγχος καλωδίου Xhorse Mini VCI (Registry, USB port, Firmware, READ_VBATT, Πρωτόκολλα)...",
+        "xh_btn": "⚡ 1-Click Install Driver",
+        "xh_scan_btn": "🔎 Protocol Support Check",
+        "cable_card_title": "🔌 Protocol Support Check",
+        "cable_empty": "Δεν υπάρχει αποθηκευμένος έλεγχος. Συνδέστε το καλώδιο OBD και πατήστε «🔎 Protocol Support Check».",
+        "cable_scanning": "Γίνεται έλεγχος υποστήριξης πρωτοκόλλων (Registry, USB port, Firmware, READ_VBATT, Πρωτόκολλα)...",
         "cable_scan_done": "Ο έλεγχος καλωδίου ολοκληρώθηκε και αποθηκεύτηκε ({fw}).",
         "cable_lbl_dev": "Device Name (Registry):",
         "cable_lbl_port": "USB Port:",
@@ -789,55 +874,78 @@ TRANSLATIONS = {
         "cable_use_j1850_vpw": "Παλαιότερα GM / αμερικανικά οχήματα",
         "cable_use_j1850_pwm": "Παλαιότερα Ford",
         "cable_use_sci": "Μόνο παλιά Chrysler — δεν χρειάζεται στα Toyota",
-        "cable_summary_ok": "💡 Συμπέρασμα: Το καλώδιο είναι 100% λειτουργικό και υποστηρίζει τόσο K-Line (παλαιότερα Toyota) όσο και CAN / ISO 15765-2 (νεότερα Toyota, VIN, UDS, Customizations). Πατήστε «🟢 Σύνδεση Hardware».",
+        "cable_summary_ok": "💡 Συμπέρασμα: Το καλώδιο είναι 100% λειτουργικό και υποστηρίζει τόσο K-Line (παλαιότερα Toyota) όσο και CAN / ISO 15765-2 (νεότερα Toyota, VIN, UDS, Customizations). Πατήστε «🟢 Σύνδεση».",
         "cable_summary_partial": "💡 Συμπέρασμα: Το interface απάντησε, αλλά λείπουν ορισμένα αναμενόμενα πρωτόκολλα Toyota.",
-        "pd_title": "2. Comma Panda (Direct USB CAN)",
+        "pd_title": "2. OBD/CAN",
         "pd_ok": "🟢 Έτοιμο",
         "pd_pkg": "🟡 Πακέτο OK (χωρίς USB)",
         "pd_missing": "🔴 Δεν βρέθηκε",
-        "pd_btn": "⚡ 1-Click Install Panda Lib / Driver",
+        "pd_btn": "⚡ 1-Click Install Driver",
         "cat_title": "📦 Εργοστασιακός Κατάλογος Toyota (catalog.sqlite)",
         "cat_ok": "🟢 Εγκατεστημένος ({mb:.1f} MB) - 6.400+ ECUs, 290+ Μοντέλα",
         "cat_missing": "🔴 Λείπει (Απαιτείται για Customizations & Advanced PIDs)",
         "cat_btn": "📥 Λήψη / Ενημέρωση Καταλόγου από GitHub...",
-        "gps_card_title": "🌐 Διασύνδεση Πλατφόρμας GPS Tracking (gprs.gr / Skytrack API)",
+        "cat_check_btn": "🔍 Check Locally",
+        "cat_local_missing_m": "Δεν βρέθηκε έγκυρο catalog.sqlite στον φάκελο εγκατάστασης:\n{dirs}\n\nΤοποθετήστε το catalog.sqlite σε μία από αυτές τις διαδρομές ή πατήστε «Λήψη / Ενημέρωση Καταλόγου από GitHub...».",
+        "cat_already_t": "Κατάλογος Toyota",
+        "cat_already_m": "Ο επίσημος κατάλογος Toyota υπάρχει ήδη έγκυρος στον φάκελο εγκατάστασης:\n{path}\n({mb:.1f} MB)\n\nΔεν χρειάζεται εκ νέου λήψη.",
+        "cat_recheck_m": "Υπάρχει ήδη αρχείο καταλόγου στη διαδρομή:\n{path}\n({mb:.1f} MB)\n\nΤο checksum του διαφέρει από την τελευταία έκδοση. Θέλετε να κατέβει ξανά και να αντικατασταθεί;",
+        "gps_card_title": "🌐 Διασύνδεση Πλατφόρμας GPS Tracking",
+        "gps_lbl_url": "API URL:",
         "gps_lbl_user": "Username:",
         "gps_lbl_pass": "Password:",
         "gps_lbl_imei": "IMEI / Όχημα:",
-        "gps_lbl_token": "API Token:",
+        "gps_lbl_token": "API Key:",
         "gps_btn_save": "💾 Αποθήκευση API Στοιχείων",
         "gps_btn_creds": "🔑 Αλλαγή Credentials...",
         "gps_btn_test": "🔌 Δοκιμή Σύνδεσης & Εύρεση IMEI",
         "gps_btn_dl": "📅 Αυτόνομη Λήψη GPS (Σήμερα/Χθες/κλπ)...",
         "scan_title": "🔬 Προηγμένη Σάρωση PIDs & DIDs (Toyota Mode 21 & Mode 22 UDS)",
-        "scan_desc": "Brute-force ανακάλυψη ιδιοταγών παραμέτρων του εγκεφάλου Denso και της μονάδας ηλεκτρικού τιμονιού EMPS.",
+        "scan_desc": "Brute-force ανακάλυψη ιδιοταγών παραμέτρων του εγκεφάλου κινητήρα και του ηλεκτρικού τιμονιού (EPS).",
+        "scan_info_title": "Τι είναι τα Mode 01, Mode 21, Mode 22 & Mode 30;",
+        "scan_info_body": (
+            "• Mode 01 (Τυπικά Δεδομένα OBD-II):\n"
+            "  Καθολικές παράμετροι SAE/ISO κινητήρα (Στροφές, Ταχύτητα, Θερμοκρασία, STFT/LTFT, MAF, Προπορεία).\n"
+            "  Η σάρωση A0–FF ελέγχει επιπλέον εκτεταμένα πρότυπα PIDs που υποστηρίζει η ECU.\n\n"
+            "• Mode 21 (Ιδιοταγείς Παράμετροι Toyota — K-Line / Παλαιότερα CAN):\n"
+            "  Εργοστασιακές τιμές Toyota/Lexus εκτός Mode 01 (π.χ. τάση/δυναμό, μετρητές misfire, γωνία VVT, "
+            "χρόνος ψεκασμού, δεδομένα EPS σε K-Line εγκεφάλους).\n\n"
+            "• Mode 22 (UDS ReadDataByIdentifier — Νεότερα CAN / EPS & EFI):\n"
+            "  Σύγχρονα 2-byte Data Identifiers (DIDs) κατά ISO 14229 για νεότερους CAN εγκεφάλους Toyota "
+            "(π.χ. αισθητήρες ροπής/γωνίας τιμονιού, στοιχεία μπαταρίας/υβριδικού συστήματος).\n\n"
+            "• Mode 30 (Ενεργοί Έλεγχοι / Active Tests):\n"
+            "  Ανιχνεύει ποια τεστ ενεργοποίησης (βεντιλατέρ, αντλία καυσίμου, VVT, μπεκ) δέχεται η ECU."
+        ),
         "scan_btn_21": "▶️ Σάρωση Mode 21 PIDs (0x00-0x7F)",
-        "scan_btn_22": "▶️ Σάρωση Mode 22 DIDs (EMPS & EFI)",
+        "scan_btn_22": "▶️ Σάρωση Mode 22 DIDs (EPS & EFI)",
         "scan_btn_01_30": "▶️ Σάρωση Mode 01 (A0-FF) & 30",
         "scan_btn_reprobe": "🔄 Επανέλεγχος ECU (Re-Probe)",
         "scan_btn_open_log": "📄 Άνοιγμα App Log",
         "scan_chk_debug": "DEBUG",
+        "scan_chk_always_debug": "Always debug",
         "scan_log_missing": "Το αρχείο app log δεν έχει δημιουργηθεί ακόμα ({path}).",
         "scan_init_log": "[SETUP] Έτοιμο για προηγμένους διαγνωστικούς ελέγχους.\n",
 
         # GPS Login Dialog
-        "gps_dlg_title": "🛰️ Σύνδεση GPS Tracker (gprs.gr / Skytrack)",
-        "gps_dlg_hdr": "🛰️  GPS Tracker — Στοιχεία Σύνδεσης",
-        "gps_dlg_sub": "Συμπληρώστε τα στοιχεία του λογαριασμού σας στο gprs.gr / Skytrack.\nΑποθηκεύονται τοπικά στο αρχείο .env (όχι στο JSON config).",
+        "gps_dlg_title": "🛰️ Σύνδεση Πλατφόρμας GPS Tracking",
+        "gps_dlg_hdr": "🛰️  Πλατφόρμα GPS — Στοιχεία Σύνδεσης",
+        "gps_dlg_sub": "Συμπληρώστε το API URL και τα στοιχεία σύνδεσης της πλατφόρμας GPS.\nΑποθηκεύονται τοπικά στο αρχείο .env (όχι στο JSON config).",
+        "gps_dlg_url_lbl": "API URL:",
         "gps_dlg_show_pass": "Εμφάνιση κωδικού",
+        "gps_dlg_token_lbl": "API Key:",
         "gps_dlg_token_hint": "(Προαιρετικό — χρησιμοποιείται αν δεν δοθεί username/password)",
         "gps_dlg_imei_lbl": "IMEI / Όνομα Οχήματος:",
         "gps_dlg_ok": "  ✅ Σύνδεση & Αποθήκευση  ",
         "gps_dlg_cancel": "  Ακύρωση  ",
         "gps_dlg_footer": "Τα στοιχεία αποθηκεύονται ΜΟΝΟ στο .env — ποτέ στο JSON config.",
         "gps_dlg_warn_t": "Ελλιπή Στοιχεία",
-        "gps_dlg_warn_m": "Συμπληρώστε τουλάχιστον Username/Password ή API Token.",
+        "gps_dlg_warn_m": "Συμπληρώστε API URL και τουλάχιστον Username/Password ή API Key.",
         "gps_creds_updated": "Τα GPS credentials ενημερώθηκαν επιτυχώς (.env).",
 
         # GPS Download Dialog
-        "gps_dl_title": "📥 Αυτόνομη Λήψη GPS Δεδομένων (gprs.gr / Skytrack)",
-        "gps_dl_hdr": "🛰️ Αυτόνομη Λήψη Στιγμάτων GPS (FMB920)",
-        "gps_dl_sub": "Κατεβάστε ιστορικό τηλεμετρίας από το gprs.gr ανεξάρτητα αν έτρεξε OBD διαγνωστικό.",
+        "gps_dl_title": "📥 Αυτόνομη Λήψη GPS Δεδομένων",
+        "gps_dl_hdr": "🛰️ Αυτόνομη Λήψη Στιγμάτων GPS",
+        "gps_dl_sub": "Κατεβάστε ιστορικό τηλεμετρίας από την πλατφόρμα GPS ανεξάρτητα αν έτρεξε OBD διαγνωστικό.",
         "gps_dl_veh": "Όχημα / IMEI:",
         "gps_dl_range": " 📅 Επιλογή Χρονικού Διαστήματος ",
         "gps_dl_from": "Από (Start):",
@@ -853,12 +961,12 @@ TRANSLATIONS = {
         "gps_dl_close": "Κλείσιμο",
 
         # About Dialog
-        "about_title": "Σχετικά με το Toyota Diagnostic Suite",
+        "about_title": "Σχετικά με το Toyota Diagnostic Suite Pro",
         "about_sub": "Ειδικά σχεδιασμένο για οχήματα Toyota / Lexus με πρωτόκολλα K-Line & CAN bus",
         "about_subsys": "Βασικά Υποσυστήματα Σουίτας:",
         "about_close": "Κλείσιμο",
         "about_f1": "Ζωντανή Τηλεμετρία & Διπλοί Ψηφιακοί Παλμογράφοι (V_batt, RPM, Trims, MAF, ECT)",
-        "about_f2": "Έλεγχος 5 Εγκεφάλων (Denso EFI, EMPS Τιμόνι, ABS/VSC, SRS Αερόσακοι, Immobiliser)",
+        "about_f2": "Έλεγχος 5 Εγκεφάλων (EFI, Ηλ. Τιμόνι EPS, ABS/VSC, SRS Αερόσακοι, Immobiliser)",
         "about_f3": "Ενεργά Τεστ Ενεργοποιητών (Techstream Active Actuator Tests Mode 0x30 / KWP2000)",
         "about_f4": "Εργοστασιακές Προσαρμογές (Techstream OEM Customizations μέσω catalog.sqlite)",
         "about_f5": "Ενσωματωμένη Ανάλυση Log & FMB920 GPS Tracker (Skytrack API & Πτώσεις Τάσης)",
@@ -866,7 +974,7 @@ TRANSLATIONS = {
 
         # InAppReportViewer
         "rep_hdr_title": "📊 ΔΙΑΓΝΩΣΤΙΚΗ ΕΚΘΕΣΗ & ΑΝΑΛΥΣΗ ΤΗΛΕΜΕΤΡΙΑΣ",
-        "rep_v_danger": "⚠️ ΠΡΟΣΟΧΗ: ΒΥΘΙΣΕΙΣ ΤΑΣΗΣ ΥΠΟ ΦΟΡΤΙΟ EMPS",
+        "rep_v_danger": "⚠️ ΠΡΟΣΟΧΗ: ΒΥΘΙΣΕΙΣ ΤΑΣΗΣ ΚΑΤΩ ΑΠΟ 12.0V",
         "rep_v_warn": "🟡 ΠΡΟΕΙΔΟΠΟΙΗΣΗ: ΗΠΙΕΣ ΑΠΟΚΛΙΣΕΙΣ (ΕΛΕΓΞΤΕ ΤΑΣΗ/TRIMS)",
         "rep_v_ok": "🟢 ΣΥΣΤΗΜΑ ΥΓΙΕΣ: ΟΛΕΣ ΟΙ ΜΕΤΡΗΣΕΙΣ ΕΝΤΟΣ ΟΡΙΩΝ",
         "rep_meta": "Όχημα: {veh}  |  Αρχείο: {file}  |  Δείγματα: {n}",

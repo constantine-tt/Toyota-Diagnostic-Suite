@@ -9,10 +9,12 @@ Supports Bilingual UI: English (Primary / Default) and Greek (Secondary).
 
 import sys
 import os
+import json
 import shutil
 import zipfile
 import threading
 import subprocess
+from datetime import datetime
 import winreg
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
@@ -33,10 +35,10 @@ INSTALLER_I18N = {
         "btn_browse": "Browse...",
         "browse_dialog_title": "Select Installation Directory",
         "card_opts_title": "⚙️ Installation Options:",
-        "opt_desktop": "Create Desktop shortcut (Desktop Link)",
-        "opt_startmenu": "Create Start Menu shortcuts (Programs)",
-        "opt_registry": "Register PassThru 04.04 (MVCI32.dll) in Windows Registry",
-        "opt_launch": "Launch Toyota Diagnostic Studio after installation",
+        "opt_desktop": "Create Desktop Shortcut",
+        "opt_startmenu": "Create Start Menu Entry",
+        "opt_registry": "Register OBD Drivers",
+        "opt_launch": "Launch Toyota Diagnostic Studio",
         "btn_install": "🚀 Install",
         "btn_cancel": "Cancel",
         "status_ready": "Ready to begin installation.",
@@ -71,10 +73,10 @@ INSTALLER_I18N = {
         "btn_browse": "Αναζήτηση...",
         "browse_dialog_title": "Επιλογή φακέλου εγκατάστασης",
         "card_opts_title": "⚙️ Επιλογές Εγκατάστασης:",
-        "opt_desktop": "Δημιουργία συντόμευσης στην Επιφάνεια Εργασίας (Desktop Link)",
-        "opt_startmenu": "Δημιουργία συντόμευσης στο Μενού Έναρξης (Start Menu)",
-        "opt_registry": "Αυτόματη εγγραφή PassThru 04.04 (MVCI32.dll) στο Windows Registry",
-        "opt_launch": "Εκτέλεση του Toyota Diagnostic Studio μετά την εγκατάσταση",
+        "opt_desktop": "Δημιουργία συντόμευσης στην Επιφάνεια Εργασίας",
+        "opt_startmenu": "Δημιουργία καταχώρισης στο Μενού Έναρξης",
+        "opt_registry": "Εγγραφή OBD Drivers στο Windows Registry",
+        "opt_launch": "Εκκίνηση του Toyota Diagnostic Studio",
         "btn_install": "🚀 Εγκατάσταση",
         "btn_cancel": "Ακύρωση",
         "status_ready": "Έτοιμο για εκκίνηση εγκατάστασης.",
@@ -182,7 +184,7 @@ def register_uninstaller(target_dir):
         key = winreg.CreateKey(winreg.HKEY_CURRENT_USER, reg_key_path)
         winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, "Toyota Diagnostic Suite")
         winreg.SetValueEx(key, "DisplayIcon", 0, winreg.REG_SZ, icon_path)
-        winreg.SetValueEx(key, "DisplayVersion", 0, winreg.REG_SZ, "0.5.0")
+        winreg.SetValueEx(key, "DisplayVersion", 0, winreg.REG_SZ, "0.5.1")
         winreg.SetValueEx(key, "Publisher", 0, winreg.REG_SZ, "Toyota Diagnostics")
         winreg.SetValueEx(key, "InstallLocation", 0, winreg.REG_SZ, target_dir)
         winreg.SetValueEx(key, "UninstallString", 0, winreg.REG_SZ, f'"{uninst_exe}"')
@@ -482,9 +484,11 @@ class InstallerApp(tk.Tk):
             os.makedirs(target_dir, exist_ok=True)
 
             # Ensure all required directories
-            for sub in ("logs", "reports", "gps", "tests", "templates", "xhorse_driver"):
+            suite_dirs = ["logs", "reports", "gps", "tests", "templates", "xhorse_driver"]
+            for sub in suite_dirs:
                 os.makedirs(os.path.join(target_dir, sub), exist_ok=True)
 
+            installed_rel_files = []
             self.update_ui(15, self.t("status_extracting"))
             payload = self.payload_zip
             if payload and os.path.exists(payload):
@@ -493,8 +497,11 @@ class InstallerApp(tk.Tk):
                     for idx, member in enumerate(zf.namelist()):
                         norm_m = member.replace("\\", "/").lstrip("/")
                         if norm_m == "templates/vehicle_profile.json" and os.path.exists(os.path.join(target_dir, member)):
+                            installed_rel_files.append(norm_m)
                             continue
                         _safe_extract_member(zf, member, target_dir)
+                        if norm_m and not norm_m.endswith("/"):
+                            installed_rel_files.append(norm_m)
                         if idx % 10 == 0:
                             pct = 15 + int((idx / max(total_files, 1)) * 55)
                             self.update_ui(pct, self.t("status_extract_file", name=os.path.basename(member)))
@@ -509,8 +516,13 @@ class InstallerApp(tk.Tk):
                         d = os.path.join(target_dir, f)
                         if os.path.isdir(s):
                             shutil.copytree(s, d, dirs_exist_ok=True)
+                            for root, _, files in os.walk(d):
+                                for fn in files:
+                                    rel = os.path.relpath(os.path.join(root, fn), target_dir).replace(os.sep, "/")
+                                    installed_rel_files.append(rel)
                         else:
                             shutil.copy2(s, d)
+                            installed_rel_files.append(f.replace(os.sep, "/"))
                         pct = 15 + int((idx / max(len(files_to_copy), 1)) * 55)
                         self.update_ui(pct, self.t("status_copying_file", name=f))
 
@@ -523,6 +535,19 @@ class InstallerApp(tk.Tk):
                 shutil.copy2(local_uninst, target_uninst)
             elif os.path.exists(r"C:\OBD\uninstall.exe") and not os.path.exists(target_uninst):
                 shutil.copy2(r"C:\OBD\uninstall.exe", target_uninst)
+            if os.path.exists(target_uninst) and "uninstall.exe" not in installed_rel_files:
+                installed_rel_files.append("uninstall.exe")
+
+            manifest = {
+                "version": 1,
+                "app": "Toyota Diagnostic Studio",
+                "installed_at": datetime.now().isoformat(timespec="seconds"),
+                "files": sorted(set(installed_rel_files + ["install_manifest.json"])),
+                "dirs": suite_dirs,
+            }
+            manifest_path = os.path.join(target_dir, "install_manifest.json")
+            with open(manifest_path, "w", encoding="utf-8") as mf:
+                json.dump(manifest, mf, indent=2, ensure_ascii=False)
 
             self.update_ui(75, self.t("status_registry"))
             if opts.get("registry", True):

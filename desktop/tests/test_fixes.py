@@ -763,6 +763,367 @@ class StudioLogFixRegressionTests(unittest.TestCase):
         self.assertEqual(fake.cfg_params.get(ta.CFG_DATA_RATE), 9600)
         self.assertEqual(fake.cfg_params.get(ta.CFG_P3_MIN), 110)
 
+    def test_app_prefs_persist_always_log_and_always_debug(self):
+        import toyota_i18n
+
+        with tempfile.TemporaryDirectory() as tmp:
+            prof = os.path.join(tmp, "vehicle_profile.json")
+            with mock.patch.object(toyota_i18n, "_candidate_profile_paths", return_value=[prof]):
+                self.assertFalse(toyota_i18n.get_app_pref("always_log_when_connected", False))
+                self.assertFalse(toyota_i18n.get_app_pref("always_debug", False))
+
+                toyota_i18n.set_app_pref("always_log_when_connected", True)
+                toyota_i18n.set_app_pref("always_debug", True)
+
+                self.assertTrue(toyota_i18n.get_app_pref("always_log_when_connected", False))
+                self.assertTrue(toyota_i18n.get_app_pref("always_debug", False))
+
+                toyota_i18n.set_app_pref("always_debug", False)
+                self.assertTrue(toyota_i18n.get_app_pref("always_log_when_connected", False))
+                self.assertFalse(toyota_i18n.get_app_pref("always_debug", True))
+
+    def test_i18n_contains_new_ui_keys(self):
+        import toyota_i18n
+
+        for lang in ("en", "el"):
+            d = toyota_i18n.TRANSLATIONS[lang]
+            self.assertEqual(d["gps_lbl_token"], "API Key:")
+            self.assertEqual(d["gps_dlg_token_lbl"], "API Key:")
+            self.assertEqual(d["cable_conn_ok"], "🟢 Connected")
+            self.assertEqual(d["cable_conn_no"], "🔴 Not connected")
+            self.assertEqual(d["chk_always_log"], "Always log when connected")
+            self.assertEqual(d["scan_chk_always_debug"], "Always debug")
+
+    def test_vehicle_manager_rename_updates_registry_in_place(self):
+        import toyota_gui_extensions as tge
+        import toyota_vehicles as tv
+
+        with tempfile.TemporaryDirectory() as tmp:
+            reg_path = os.path.join(tmp, "vehicles.json")
+            reg = tv.VehicleRegistry(filepath=reg_path)
+            vid = reg.add_or_update({
+                "id": "veh_1",
+                "name": "bluewolf",
+                "model": "COROLLA",
+                "protocol": "K-LINE",
+                "adapter_preference": "xhorse",
+            })
+            reg.set_active(vid)
+            orig = dict(reg.get_active())
+
+            dlg = tge.VehicleManagerDialog.__new__(tge.VehicleManagerDialog)
+            dlg.registry = reg
+            dlg.current_vid = vid
+            dlg._loaded_name = orig["name"]
+            dlg.on_vehicle_changed = mock.Mock()
+            dlg._refresh_listbox_only = mock.Mock()
+            dlg.load_vehicle_into_form = mock.Mock()
+            dlg.refresh_list = mock.Mock()
+
+            fake_entry = mock.Mock()
+            fake_entry.get.return_value = "My Renamed Corolla"
+            dlg.ent_name = fake_entry
+
+            fake_btn = mock.Mock()
+            fake_btn.winfo_ismapped.return_value = True
+            dlg.btn_save_name = fake_btn
+
+            dlg.on_save_vehicle_name()
+
+            self.assertEqual(reg.get_active()["name"], "My Renamed Corolla")
+            self.assertEqual(reg.get_active()["protocol"], orig["protocol"])
+            self.assertEqual(dlg._loaded_name, "My Renamed Corolla")
+            fake_btn.pack_forget.assert_called_once()
+            dlg._refresh_listbox_only.assert_called_once_with(select_vid=vid)
+            dlg.refresh_list.assert_not_called()
+            dlg.load_vehicle_into_form.assert_not_called()
+            dlg.on_vehicle_changed.assert_called_once()
+
+    def test_on_scan_cable_checks_connection_before_passthru(self):
+        import toyota_i18n
+        import toyota_studio as ts
+
+        app = ts.ToyotaStudioApp.__new__(ts.ToyotaStudioApp)
+        app.tk = mock.Mock()
+        app.worker = None
+        app.selected_adapter_type = ts.ADAPTER_XHORSE
+        app.connection_state = "DISCONNECTED"
+        app.lbl_status_msg = mock.Mock()
+        app.lbl_xh_status = mock.Mock()
+        app.lbl_xh_conn = mock.Mock()
+        app.call_in_main = lambda fn: fn()
+
+        # 1. Missing VCP/FTDI Registry entry -> user cancels prompt -> no PassThru & no Panda PowerShell
+        with mock.patch.object(toyota_i18n, "get_language", return_value="en"), \
+             mock.patch.object(ts, "get_language", return_value="en"), \
+             mock.patch.object(ts, "check_xhorse_driver", return_value=(True, "MVCI32.dll", "OK")), \
+             mock.patch.object(ts, "is_xhorse_cable_connected", return_value=False), \
+             mock.patch.object(ts, "check_panda_driver") as mock_panda, \
+             mock.patch.object(ts, "scan_xhorse_cable") as mock_scan, \
+             mock.patch.object(ts.messagebox, "askyesno", return_value=False) as mock_ask:
+            app.on_scan_cable()
+
+        mock_panda.assert_not_called()
+        mock_scan.assert_not_called()
+        mock_ask.assert_called_once()
+
+        # 2. User confirms cable is actually plugged in despite no Registry match -> scan runs
+        done_ev = mock.Mock()
+        orig_thread = ts.threading.Thread
+
+        def inline_thread(target, daemon=True):
+            target()
+            done_ev()
+            return mock.Mock()
+
+        app.btn_scan_cable = mock.Mock()
+        app.btn_scan_cable.winfo_exists.return_value = True
+        with mock.patch.object(toyota_i18n, "get_language", return_value="en"), \
+             mock.patch.object(ts, "get_language", return_value="en"), \
+             mock.patch.object(ts, "check_xhorse_driver", return_value=(True, "MVCI32.dll", "OK")), \
+             mock.patch.object(ts, "is_xhorse_cable_connected", return_value=False), \
+             mock.patch.object(ts, "scan_xhorse_cable", return_value={"live_ok": False, "error": "fail"}) as mock_scan2, \
+             mock.patch.object(ts.messagebox, "askyesno", return_value=True), \
+             mock.patch.object(ts.messagebox, "showwarning"), \
+             mock.patch.object(ts.threading, "Thread", side_effect=inline_thread):
+            app.on_scan_cable()
+
+        mock_scan2.assert_called_once()
+        done_ev.assert_called_once()
+
+    def test_always_log_when_connected_works_for_can_and_kline_modes(self):
+        import queue
+        import toyota_studio as ts
+
+        app = ts.ToyotaStudioApp.__new__(ts.ToyotaStudioApp)
+        app.tk = mock.Mock()
+        app._probe_hint_pending = False
+        app.data_queue = queue.Queue()
+        app.always_log_var = mock.Mock()
+        app.always_log_var.get.return_value = True
+        app.worker = mock.Mock()
+        app.worker.is_alive.return_value = True
+        app.worker.is_logging = False
+        app.lbl_status_msg = mock.Mock()
+        app.update_connection_ui = mock.Mock(side_effect=lambda m: setattr(app, "connection_state", m))
+        app._start_logging_session = mock.Mock()
+        app.draw_oscilloscopes = mock.Mock()
+        app.after = mock.Mock()
+
+        for mode, should_start in [
+            ("RECONNECTING", False),
+            ("PROBING", False),
+            ("J2534 CAN", True),
+            ("PANDA CAN", True),
+            ("HARDWARE", True),
+        ]:
+            app._start_logging_session.reset_mock()
+            app.data_queue.put({"status": "CONNECTED", "mode": mode})
+            app.poll_telemetry()
+            if should_start:
+                app._start_logging_session.assert_called_once(),
+            else:
+                app._start_logging_session.assert_not_called()
+
+    def test_install_panda_driver_does_not_relaunch_frozen_exe(self):
+        import sys
+        import toyota_adapter as ta
+
+        with mock.patch.object(sys, "frozen", True, create=True), \
+             mock.patch("subprocess.run") as mock_run:
+            ok, msg = ta.install_panda_driver()
+
+        self.assertFalse(ok)
+        self.assertIn("EXE", msg)
+        mock_run.assert_not_called()
+
+    def test_uninstaller_preserves_unrelated_files_using_manifest_and_legacy_allowlist(self):
+        import importlib.util
+        import json
+
+        uninst_path = os.path.abspath(
+            os.path.join(os.path.dirname(__file__), "..", "..", "installer", "uninstaller.py")
+        )
+        spec = importlib.util.spec_from_file_location("tds_uninstaller_test", uninst_path)
+        uninst = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(uninst)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            # Simulate installing into a shared folder like Documents with unrelated user files
+            user_doc = os.path.join(tmp, "important_tax_doc.pdf")
+            user_sub = os.path.join(tmp, "Personal Photos")
+            os.makedirs(user_sub, exist_ok=True)
+            user_photo = os.path.join(user_sub, "trip.jpg")
+            for p in (user_doc, user_photo):
+                with open(p, "w", encoding="utf-8") as f:
+                    f.write("keep me")
+
+            # Suite files + manifest
+            os.makedirs(os.path.join(tmp, "xhorse_driver"), exist_ok=True)
+            os.makedirs(os.path.join(tmp, "logs"), exist_ok=True)
+            os.makedirs(os.path.join(tmp, "reports"), exist_ok=True)
+            suite_exe = os.path.join(tmp, "Toyota Diagnostic Studio.exe")
+            drv_dll = os.path.join(tmp, "xhorse_driver", "MVCI32.dll")
+            log_csv = os.path.join(tmp, "logs", "drive.csv")
+            rep_html = os.path.join(tmp, "reports", "out.html")
+            for p in (suite_exe, drv_dll, log_csv, rep_html):
+                with open(p, "w", encoding="utf-8") as f:
+                    f.write("suite")
+
+            manifest = {
+                "version": 1,
+                "files": [
+                    "Toyota Diagnostic Studio.exe",
+                    "xhorse_driver/MVCI32.dll",
+                    "install_manifest.json",
+                ],
+                "dirs": ["logs", "reports", "xhorse_driver"],
+            }
+            with open(os.path.join(tmp, "install_manifest.json"), "w", encoding="utf-8") as mf:
+                json.dump(manifest, mf)
+
+            with mock.patch.object(uninst, "get_desktop_dir", return_value=tmp), \
+                 mock.patch.object(uninst, "get_start_menu_dir", return_value=tmp), \
+                 mock.patch.object(uninst, "remove_registry_keys"):
+                uninst.perform_uninstall(tmp, keep_logs=False, _spawn_cleanup=False)
+
+            self.assertFalse(os.path.exists(suite_exe))
+            self.assertFalse(os.path.exists(drv_dll))
+            self.assertFalse(os.path.exists(os.path.join(tmp, "logs")))
+            self.assertFalse(os.path.exists(os.path.join(tmp, "reports")))
+            # Unrelated user files & folder MUST stay intact!
+            self.assertTrue(os.path.isfile(user_doc))
+            self.assertTrue(os.path.isfile(user_photo))
+            self.assertTrue(os.path.isdir(tmp))
+
+    def test_i18n_scanner_info_mentions_mode_01_21_22(self):
+        import toyota_i18n
+
+        for lang in ("en", "el"):
+            d = toyota_i18n.TRANSLATIONS[lang]
+            body = d["scan_info_body"]
+            self.assertIn("Mode 01", body)
+            self.assertIn("Mode 21", body)
+            self.assertIn("Mode 22", body)
+
+    def test_catalog_reload_resolves_after_late_creation(self):
+        import sqlite3
+        import toyota_catalog as tc
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = os.path.join(tmp, "catalog.sqlite")
+            orig_inst = tc._catalog_instance
+            try:
+                tc._catalog_instance = None
+                with mock.patch.object(tc, "find_catalog_db", return_value=None):
+                    cat = tc.get_catalog()
+                    self.assertFalse(cat.is_open())
+
+                # Simulate catalog.sqlite appearing later on disk
+                conn = sqlite3.connect(db_path)
+                conn.execute("CREATE TABLE IF NOT EXISTS vehicles (name TEXT, region TEXT)")
+                conn.commit()
+                conn.close()
+
+                with mock.patch.object(tc, "find_catalog_db", return_value=db_path):
+                    cat2 = tc.get_catalog()
+                    self.assertIs(cat2, cat)
+                    self.assertTrue(cat2.is_open())
+            finally:
+                if tc._catalog_instance is not None:
+                    tc._catalog_instance.close()
+                tc._catalog_instance = orig_inst
+
+    def test_on_catalog_downloaded_reloads_and_refreshes_status(self):
+        import toyota_studio as ts
+
+        app = ts.ToyotaStudioApp.__new__(ts.ToyotaStudioApp)
+        app.tk = mock.Mock()
+        app.tab_customize = mock.Mock()
+        app.refresh_driver_status = mock.Mock()
+        app.lbl_status_msg = mock.Mock()
+
+        fake_cat = mock.Mock()
+        with mock.patch.object(ts.toyota_catalog, "get_catalog", return_value=fake_cat):
+            app.on_catalog_downloaded()
+
+        fake_cat.reload.assert_called_once()
+        app.tab_customize.reload_items.assert_called_once()
+        app.refresh_driver_status.assert_called_once()
+
+    def test_active_tests_worker_blocks_while_reconnecting(self):
+        import toyota_i18n
+        import toyota_studio as ts
+
+        app = ts.ToyotaStudioApp.__new__(ts.ToyotaStudioApp)
+        app.tk = mock.Mock()
+        app.worker = mock.Mock()
+        app.worker.is_alive.return_value = True
+        app.connection_state = "RECONNECTING"
+
+        with mock.patch.object(toyota_i18n, "get_language", return_value="en"), \
+             mock.patch.object(ts, "get_language", return_value="en"), \
+             mock.patch.object(ts.messagebox, "showwarning") as mock_warn:
+            res = app._active_tests_worker()
+
+        self.assertIsNone(res)
+        mock_warn.assert_called_once()
+
+    def test_gps_login_dialog_requires_password_or_api_key(self):
+        import toyota_i18n
+        import toyota_studio as ts
+
+        dlg = ts.GpsLoginDialog.__new__(ts.GpsLoginDialog)
+        dlg.tk = mock.Mock()
+        dlg.destroy = mock.Mock()
+        dlg._raw_token = ""
+        dlg._masked_token = ""
+        dlg.ent_url = mock.Mock(get=mock.Mock(return_value="https://gprs.gr"))
+        dlg.ent_user = mock.Mock(get=mock.Mock(return_value="user@example.com"))
+        dlg.ent_pass = mock.Mock(get=mock.Mock(return_value=""))
+        dlg.ent_token = mock.Mock(get=mock.Mock(return_value=""))
+        dlg.ent_imei = mock.Mock(get=mock.Mock(return_value="123456789012345"))
+
+        with mock.patch.object(toyota_i18n, "get_language", return_value="en"), \
+             mock.patch.object(ts.messagebox, "showwarning") as mock_warn, \
+             mock.patch.object(ts.toyota_gps_api, "save_gps_config") as mock_save:
+            dlg._on_ok()
+
+        mock_warn.assert_called_once()
+        mock_save.assert_not_called()
+        dlg.destroy.assert_not_called()
+
+    def test_open_studio_enhanced_session_passes_0xf0_for_emps_9600(self):
+        import ctypes
+        import toyota_studio as ts
+
+        fake_drv = mock.Mock()
+        fake_enh_ch = ctypes.c_ulong(42)
+        worker = mock.Mock()
+        worker.running = True
+        worker.paused = False
+        worker.ch_id = None
+        worker.dev_id = ctypes.c_ulong(7)
+        worker.j2534 = fake_drv
+        worker._external_dev_users = 0
+        worker.lock = mock.MagicMock()
+        worker._connect_kline_channel.return_value = (None, "")
+
+        cfg = {
+            "emps_baud": 9600,
+            "emps_addr": 0x29,
+            "efi_addr": 0x10,
+            "proto_id": ts.ISO14230,
+            "init_addr": 0x00,
+        }
+        with mock.patch.object(ts, "get_active_enhanced_config", return_value=cfg), \
+             mock.patch.object(ts, "open_enhanced_channel", return_value=(fake_enh_ch, 0x29, ts.ISO14230)), \
+             mock.patch.object(ts, "_stop_kwp_comm") as mock_stop:
+            with ts.open_studio_enhanced_session(worker, target="emps"):
+                pass
+
+        mock_stop.assert_called_once_with(fake_drv, fake_enh_ch, 0x29, tester_addr=0xF0)
+
 
 if __name__ == "__main__":
     unittest.main()

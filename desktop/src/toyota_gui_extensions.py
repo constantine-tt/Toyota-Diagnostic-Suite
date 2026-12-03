@@ -19,7 +19,7 @@ from tkinter import ttk, messagebox
 
 from toyota_catalog import get_catalog, is_catalog_available, download_catalog
 from toyota_vehicles import get_vehicle_registry, decode_vin, infer_engine_cc_from_text, get_profile_fuel_specs
-from toyota_adapter import ADAPTER_XHORSE, ADAPTER_PANDA, ADAPTER_LABELS
+from toyota_adapter import ADAPTER_XHORSE, ADAPTER_PANDA, ADAPTER_LABELS, adapter_type_from_label
 from toyota_customize import get_customize_manager
 from toyota_i18n import t, get_language
 
@@ -372,12 +372,21 @@ class VehicleSetupDialog(tk.Toplevel):
         self.ent_injector_cc.insert(0, "190")
         tk.Label(spec_row, text="cc/min", font=("Segoe UI", 8), fg="#94a3b8", bg="#1e293b").pack(side=tk.LEFT, padx=(4, 0))
 
-        tk.Label(g, text="Profile Name:" if is_en else "Όνομα Προφίλ:", font=("Segoe UI", 9, "bold"), fg="#f8fafc", bg="#1e293b").grid(row=4, column=0, sticky="w", pady=4)
+        tk.Label(g, text="Vehicle:" if is_en else "Όχημα:", font=("Segoe UI", 9, "bold"), fg="#f8fafc", bg="#1e293b").grid(row=4, column=0, sticky="w", pady=4)
         self.ent_name = tk.Entry(g, font=("Segoe UI", 9), bg="#090d16", fg="#38bdf8", insertbackground="#38bdf8", relief="flat", width=33)
         self.ent_name.grid(row=4, column=1, sticky="w", padx=8, pady=4)
         self.ent_name.bind("<KeyRelease>", lambda e: setattr(self, "_name_manually_edited", bool(self.ent_name.get().strip())))
 
-        tk.Label(g, text="OBD Protocol:" if is_en else "Πρωτόκολλο OBD:", font=("Segoe UI", 9, "bold"), fg="#f8fafc", bg="#1e293b").grid(row=5, column=0, sticky="w", pady=4)
+        tk.Label(g, text="Preferred Adapter:" if is_en else "Προτιμώμενο Καλώδιο:", font=("Segoe UI", 9, "bold"), fg="#f8fafc", bg="#1e293b").grid(row=5, column=0, sticky="w", pady=4)
+        self.cmb_adapter = ttk.Combobox(
+            g,
+            values=[ADAPTER_LABELS[ADAPTER_XHORSE], ADAPTER_LABELS[ADAPTER_PANDA]],
+            font=("Segoe UI", 9), state="readonly", width=30
+        )
+        self.cmb_adapter.grid(row=5, column=1, sticky="w", padx=8, pady=4)
+        self.cmb_adapter.current(0)
+
+        tk.Label(g, text="Connection Protocol:" if is_en else "Πρωτόκολλο Σύνδεσης:", font=("Segoe UI", 9, "bold"), fg="#f8fafc", bg="#1e293b").grid(row=6, column=0, sticky="w", pady=4)
         self.cmb_protocol = ttk.Combobox(
             g,
             values=[
@@ -387,17 +396,8 @@ class VehicleSetupDialog(tk.Toplevel):
             ],
             font=("Segoe UI", 9), state="readonly", width=30
         )
-        self.cmb_protocol.grid(row=5, column=1, sticky="w", padx=8, pady=4)
+        self.cmb_protocol.grid(row=6, column=1, sticky="w", padx=8, pady=4)
         self.cmb_protocol.current(0)
-
-        tk.Label(g, text="Preferred Adapter:" if is_en else "Προτιμώμενο Καλώδιο:", font=("Segoe UI", 9, "bold"), fg="#f8fafc", bg="#1e293b").grid(row=6, column=0, sticky="w", pady=4)
-        self.cmb_adapter = ttk.Combobox(
-            g,
-            values=[ADAPTER_LABELS[ADAPTER_XHORSE], ADAPTER_LABELS[ADAPTER_PANDA]],
-            font=("Segoe UI", 9), state="readonly", width=30
-        )
-        self.cmb_adapter.grid(row=6, column=1, sticky="w", padx=8, pady=4)
-        self.cmb_adapter.current(0)
 
         # Footer
         foot = tk.Frame(body, bg="#0f172a")
@@ -551,7 +551,7 @@ class VehicleSetupDialog(tk.Toplevel):
 
         proto_sel = self.cmb_protocol.get()
         proto = "K-LINE" if "K-LINE" in proto_sel else ("CAN" if "CAN" in proto_sel else "AUTO")
-        adap = ADAPTER_PANDA if "Panda" in self.cmb_adapter.get() else ADAPTER_XHORSE
+        adap = adapter_type_from_label(self.cmb_adapter.get())
 
         vtype = None
         if self.catalog.is_open() and model:
@@ -589,8 +589,8 @@ class VehicleManagerDialog(tk.Toplevel):
         super().__init__(parent)
         is_en = get_language() == "en"
         self.title("🚗 Multi-Vehicle Profile Manager" if is_en else "🚗 Διαχείριση Προφίλ Οχημάτων (Multi-Vehicle Manager)")
-        self.geometry("760x585")
-        self.minsize(700, 540)
+        self.geometry("780x610")
+        self.minsize(720, 565)
         self.configure(bg="#0f172a")
         self.transient(parent)
         self.grab_set()
@@ -655,9 +655,20 @@ class VehicleManagerDialog(tk.Toplevel):
         form_grid = tk.Frame(right_col, bg="#1e293b")
         form_grid.pack(fill=tk.X)
 
-        tk.Label(form_grid, text="Profile Name:" if is_en else "Όνομα Προφίλ:", font=("Segoe UI", 9, "bold"), fg="#f8fafc", bg="#1e293b").grid(row=0, column=0, sticky="w", pady=4)
-        self.ent_name = tk.Entry(form_grid, font=("Segoe UI", 9), bg="#0f172a", fg="#38bdf8", relief="flat", width=30)
-        self.ent_name.grid(row=0, column=1, sticky="w", padx=8, pady=4)
+        self._loaded_name = ""
+        tk.Label(form_grid, text="Vehicle:" if is_en else "Όχημα:", font=("Segoe UI", 9, "bold"), fg="#f8fafc", bg="#1e293b").grid(row=0, column=0, sticky="w", pady=4)
+        name_f = tk.Frame(form_grid, bg="#1e293b")
+        name_f.grid(row=0, column=1, sticky="we", padx=8, pady=4)
+        self.ent_name = tk.Entry(name_f, font=("Segoe UI", 9), bg="#0f172a", fg="#38bdf8", relief="flat", width=24)
+        self.ent_name.pack(side=tk.LEFT)
+        self.ent_name.bind("<KeyRelease>", self._on_name_edited)
+        self.ent_name.bind("<Return>", lambda e: self.on_save_vehicle_name())
+        self.btn_save_name = tk.Button(
+            name_f, text="💾 Save" if is_en else "💾 Αποθήκευση",
+            font=("Segoe UI", 8, "bold"), bg="#059669", fg="#ffffff",
+            padx=8, pady=2, relief="flat", cursor="hand2",
+            command=self.on_save_vehicle_name,
+        )
 
         tk.Label(form_grid, text="VIN Number:" if is_en else "Αριθμός Πλαισίου (VIN):", font=("Segoe UI", 9, "bold"), fg="#f8fafc", bg="#1e293b").grid(row=1, column=0, sticky="w", pady=4)
         vin_f = tk.Frame(form_grid, bg="#1e293b")
@@ -693,18 +704,25 @@ class VehicleManagerDialog(tk.Toplevel):
         self.ent_injector_cc.pack(side=tk.LEFT)
         tk.Label(spec_f, text="cc/min", font=("Segoe UI", 8), fg="#94a3b8", bg="#1e293b").pack(side=tk.LEFT, padx=(4, 0))
 
-        tk.Label(form_grid, text="OBD Protocol:" if is_en else "Πρωτόκολλο OBD:", font=("Segoe UI", 9, "bold"), fg="#f8fafc", bg="#1e293b").grid(row=6, column=0, sticky="w", pady=4)
-        self.cmb_protocol = ttk.Combobox(form_grid, values=["AUTO (Auto-Detect)" if is_en else "AUTO (Αυτόματη Ανίχνευση)", "K-LINE (ISO 9141-2 / KWP2000)", "CAN (ISO 15765-4 / 500k)"],
-                                         font=("Segoe UI", 9), state="readonly", width=28)
-        self.cmb_protocol.grid(row=6, column=1, sticky="w", padx=8, pady=4)
-
-        tk.Label(form_grid, text="Preferred Adapter:" if is_en else "Προτιμώμενο Καλώδιο:", font=("Segoe UI", 9, "bold"), fg="#f8fafc", bg="#1e293b").grid(row=7, column=0, sticky="w", pady=4)
+        tk.Label(form_grid, text="Preferred Adapter:" if is_en else "Προτιμώμενο Καλώδιο:", font=("Segoe UI", 9, "bold"), fg="#f8fafc", bg="#1e293b").grid(row=6, column=0, sticky="w", pady=4)
         self.cmb_adapter = ttk.Combobox(form_grid, values=[ADAPTER_LABELS[ADAPTER_XHORSE], ADAPTER_LABELS[ADAPTER_PANDA]],
                                         font=("Segoe UI", 9), state="readonly", width=28)
-        self.cmb_adapter.grid(row=7, column=1, sticky="w", padx=8, pady=4)
+        self.cmb_adapter.grid(row=6, column=1, sticky="w", padx=8, pady=4)
 
-        self.lbl_vin_info = tk.Label(right_col, text="", font=("Segoe UI", 8), fg="#38bdf8", bg="#1e293b", justify=tk.LEFT)
-        self.lbl_vin_info.pack(anchor="w", pady=6)
+        tk.Label(form_grid, text="Connection Protocol:" if is_en else "Πρωτόκολλο Σύνδεσης:", font=("Segoe UI", 9, "bold"), fg="#f8fafc", bg="#1e293b").grid(row=7, column=0, sticky="w", pady=4)
+        self.cmb_protocol = ttk.Combobox(form_grid, values=["AUTO (Auto-Detect)" if is_en else "AUTO (Αυτόματη Ανίχνευση)", "K-LINE (ISO 9141-2 / KWP2000)", "CAN (ISO 15765-4 / 500k)"],
+                                         font=("Segoe UI", 9), state="readonly", width=28)
+        self.cmb_protocol.grid(row=7, column=1, sticky="w", padx=8, pady=4)
+
+        self.lbl_vin_info = tk.Label(
+            right_col, text="", font=("Segoe UI", 8), fg="#38bdf8", bg="#1e293b",
+            anchor="w", justify=tk.LEFT, wraplength=420,
+        )
+        self.lbl_vin_info.pack(fill=tk.X, anchor="w", pady=(8, 4))
+        right_col.bind(
+            "<Configure>",
+            lambda e: self.lbl_vin_info.configure(wraplength=max(260, e.width - 32)),
+        )
 
         btn_save = tk.Button(right_col, text="💾 Save Vehicle Profile" if is_en else "💾 Αποθήκευση Προφίλ Οχήματος", font=("Segoe UI", 10, "bold"),
                              bg="#059669", fg="#ffffff", padx=14, pady=6, relief="flat", cursor="hand2",
@@ -713,23 +731,61 @@ class VehicleManagerDialog(tk.Toplevel):
 
         self.refresh_list()
 
-    def refresh_list(self):
+    def _refresh_listbox_only(self, select_vid: Optional[str] = None) -> None:
+        """Repopulate left vehicle list without overwriting pending edits in the form."""
         self.lst_vehicles.delete(0, tk.END)
         active_id = self.registry.active_id
+        target_id = select_vid or active_id
         vehicles = self.registry.get_all()
-        if not vehicles:
-            self.on_new_vehicle()
-            return
         for v in vehicles:
             star = "⭐ " if v["id"] == active_id else "   "
             self.lst_vehicles.insert(tk.END, f"{star}{v['name']}")
-
-        # Select active
         for i, v in enumerate(vehicles):
-            if v["id"] == active_id:
+            if v["id"] == target_id:
                 self.lst_vehicles.selection_set(i)
+                break
+
+    def refresh_list(self, select_vid: Optional[str] = None):
+        vehicles = self.registry.get_all()
+        if not vehicles:
+            self.lst_vehicles.delete(0, tk.END)
+            self.on_new_vehicle()
+            return
+        target_id = select_vid or self.registry.active_id
+        self._refresh_listbox_only(select_vid=target_id)
+        for v in vehicles:
+            if v["id"] == target_id:
                 self.load_vehicle_into_form(v)
                 break
+
+    def _sync_save_name_btn(self):
+        if not hasattr(self, "btn_save_name"):
+            return
+        cur = self.ent_name.get().strip()
+        show = bool(getattr(self, "current_vid", None) and cur and cur != getattr(self, "_loaded_name", ""))
+        if show and not self.btn_save_name.winfo_ismapped():
+            self.btn_save_name.pack(side=tk.LEFT, padx=(6, 0))
+        elif not show and self.btn_save_name.winfo_ismapped():
+            self.btn_save_name.pack_forget()
+
+    def _on_name_edited(self, event=None):
+        self._sync_save_name_btn()
+
+    def on_save_vehicle_name(self):
+        vid = getattr(self, "current_vid", None)
+        new_name = self.ent_name.get().strip()
+        if not vid or not new_name or new_name == getattr(self, "_loaded_name", ""):
+            return
+        existing = next((dict(v) for v in self.registry.get_all() if v.get("id") == vid), None)
+        if not existing:
+            return
+        existing["name"] = new_name
+        self.registry.add_or_update(existing)
+        self._loaded_name = new_name
+        self._sync_save_name_btn()
+        self._refresh_listbox_only(select_vid=vid)
+        if vid == self.registry.active_id and self.on_vehicle_changed:
+            self.on_vehicle_changed(self.registry.get_active())
 
     def on_select_vehicle(self, event=None):
         sel = self.lst_vehicles.curselection()
@@ -742,8 +798,10 @@ class VehicleManagerDialog(tk.Toplevel):
 
     def load_vehicle_into_form(self, v: Dict[str, Any]):
         self.current_vid = v.get("id")
+        self._loaded_name = v.get("name", "")
         self.ent_name.delete(0, tk.END)
-        self.ent_name.insert(0, v.get("name", ""))
+        self.ent_name.insert(0, self._loaded_name)
+        self._sync_save_name_btn()
 
         self.ent_vin.delete(0, tk.END)
         self.ent_vin.insert(0, v.get("vin", ""))
@@ -843,7 +901,9 @@ class VehicleManagerDialog(tk.Toplevel):
     def on_new_vehicle(self):
         is_en = get_language() == "en"
         self.current_vid = None
+        self._loaded_name = ""
         self.ent_name.delete(0, tk.END)
+        self._sync_save_name_btn()
         self.ent_vin.delete(0, tk.END)
         self.cmb_model.set("")
         self.ent_gen.delete(0, tk.END)
@@ -901,7 +961,7 @@ class VehicleManagerDialog(tk.Toplevel):
         proto = "K-LINE" if "K-LINE" in proto_sel else ("CAN" if "CAN" in proto_sel else "AUTO")
 
         adap_sel = self.cmb_adapter.get()
-        adap = ADAPTER_PANDA if "Panda" in adap_sel else ADAPTER_XHORSE
+        adap = adapter_type_from_label(adap_sel)
 
         # Εύρεση vehicle_type από το catalog
         vtype = None
@@ -1480,7 +1540,7 @@ class CustomizationsTabFrame(tk.Frame):
 class UpdateDialog(tk.Toplevel):
     """Checks GitHub Releases (Public or Private via .env GITHUB_TOKEN) and installs updates."""
 
-    def __init__(self, parent, current_version: str = "0.5.0", on_close_app_cb=None):
+    def __init__(self, parent, current_version: str = "0.5.1", on_close_app_cb=None):
         super().__init__(parent)
         self.current_version = current_version
         self.on_close_app_cb = on_close_app_cb

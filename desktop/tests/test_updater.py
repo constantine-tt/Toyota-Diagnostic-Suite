@@ -175,6 +175,38 @@ class CatalogDownloadTests(unittest.TestCase):
         self.assertFalse(ok)
         self.assertNotIn("Authorization", captured["headers"])
 
+    def test_download_catalog_skips_when_valid_catalog_exists(self):
+        import hashlib
+        import toyota_catalog
+        payload = b"SQLite format 3\x00" + b"\x00" * (1_100_000)
+        digest = hashlib.sha256(payload).hexdigest()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cat_path = os.path.join(tmp, "catalog.sqlite")
+            with open(cat_path, "wb") as f:
+                f.write(payload)
+            with mock.patch.object(toyota_catalog, "CATALOG_SHA256", digest), \
+                    mock.patch.object(toyota_catalog, "find_catalog_db", return_value=cat_path), \
+                    mock.patch.object(toyota_catalog, "get_default_catalog_path", return_value=cat_path), \
+                    mock.patch.object(upd, "download_asset", side_effect=AssertionError("Should not download")):
+                ok, msg = toyota_catalog.download_catalog()
+            self.assertTrue(ok)
+            self.assertIn(cat_path, msg)
+
+    def test_download_catalog_redownloads_when_existing_hash_mismatches(self):
+        import toyota_catalog
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cat_path = os.path.join(tmp, "catalog.sqlite")
+            with open(cat_path, "wb") as f:
+                f.write(b"corrupt" * 200_000)
+            with mock.patch.object(toyota_catalog, "find_catalog_db", return_value=cat_path), \
+                    mock.patch.object(toyota_catalog, "get_default_catalog_path", return_value=cat_path), \
+                    mock.patch.object(upd, "download_asset", return_value=(False, "stopped")) as dl_mock:
+                ok, msg = toyota_catalog.download_catalog()
+            self.assertEqual((ok, msg), (False, "stopped"))
+            self.assertEqual(dl_mock.call_count, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

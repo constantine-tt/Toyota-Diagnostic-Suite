@@ -51,14 +51,15 @@ def find_catalog_db() -> Optional[str]:
 
     base = get_base_dir()
     roots = []
-    cur = os.path.abspath(base)
-    for _ in range(3):
-        if cur and cur not in roots:
-            roots.append(cur)
-        parent = os.path.dirname(cur)
-        if not parent or parent == cur:
-            break
-        cur = parent
+    for seed in (base, os.getcwd()):
+        cur = os.path.abspath(seed)
+        for _ in range(3):
+            if cur and cur not in roots:
+                roots.append(cur)
+            parent = os.path.dirname(cur)
+            if not parent or parent == cur:
+                break
+            cur = parent
 
     candidates = []
     for root in roots:
@@ -99,17 +100,42 @@ def is_catalog_available() -> bool:
     return p is not None
 
 
+def verify_catalog_sha256(path: str) -> bool:
+    """Return True if `path` exists and matches CATALOG_SHA256."""
+    if not path or not os.path.isfile(path) or os.path.getsize(path) <= 1000000:
+        return False
+    h = hashlib.sha256()
+    try:
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                h.update(chunk)
+        return h.hexdigest().lower() == CATALOG_SHA256.lower()
+    except OSError:
+        return False
+
+
 def download_catalog(
     dest_path: Optional[str] = None,
     progress_callback: Optional[Callable[[int, int, float, float], None]] = None,
     cancel_event: Optional[threading.Event] = None,
+    force: bool = False,
 ) -> Tuple[bool, str]:
     """
     Κατεβάζει το catalog.sqlite από το δημόσιο repository του δημιουργού του
     (kaikozlov/toyota-diagnostics, χωρίς GitHub token) και επαληθεύει το SHA-256 checksum.
+    Αν υπάρχει ήδη έγκυρος κατάλογος στο path εγκατάστασης, παραλείπει τη λήψη.
     """
+    existing = dest_path if dest_path is not None else find_catalog_db()
     if dest_path is None:
         dest_path = get_default_catalog_path()
+
+    if not force and verify_catalog_sha256(existing):
+        size_bytes = os.path.getsize(existing)
+        size_mb = size_bytes // (1024 * 1024)
+        if progress_callback:
+            progress_callback(size_bytes, size_bytes, 100.0, 0.0)
+        return True, f"Ο κατάλογος υπάρχει ήδη έγκυρος ({size_mb} MB): {existing}"
+
     os.makedirs(os.path.dirname(dest_path), exist_ok=True)
     tmp_dl = dest_path + ".dl.tmp"
     tmp_db = dest_path + ".tmp"
@@ -147,11 +173,7 @@ def download_catalog(
         else:
             os.replace(tmp_dl, tmp_db)
 
-        h = hashlib.sha256()
-        with open(tmp_db, "rb") as f:
-            for chunk in iter(lambda: f.read(1024 * 1024), b""):
-                h.update(chunk)
-        if h.hexdigest().lower() != CATALOG_SHA256.lower():
+        if not verify_catalog_sha256(tmp_db):
             os.remove(tmp_db)
             return False, "Αποτυχία επαλήθευσης ακεραιότητας SHA-256 του catalog.sqlite."
 
@@ -202,6 +224,12 @@ class ToyotaCatalog:
                 except Exception:
                     pass
                 self._conn = None
+
+    def reload(self, db_path: Optional[str] = None) -> bool:
+        """Close any cached SQLite handle and re-resolve catalog.sqlite on disk."""
+        self.close()
+        self.db_path = db_path or find_catalog_db()
+        return self.is_open()
 
     # ─────────────────────────────────────────────────────────────────────────
     # Οχήματα & Μοντέλα (Vehicles)
@@ -512,4 +540,6 @@ def get_catalog() -> ToyotaCatalog:
     global _catalog_instance
     if _catalog_instance is None:
         _catalog_instance = ToyotaCatalog()
+    elif not _catalog_instance.is_open():
+        _catalog_instance.reload()
     return _catalog_instance

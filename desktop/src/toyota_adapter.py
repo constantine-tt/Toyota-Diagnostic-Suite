@@ -31,9 +31,17 @@ ADAPTER_XHORSE = "xhorse"
 ADAPTER_PANDA = "panda"
 
 ADAPTER_LABELS = {
-    ADAPTER_XHORSE: "Xhorse Mini VCI (J2534 PassThru)",
-    ADAPTER_PANDA: "Comma Panda (USB High-Speed CAN)"
+    ADAPTER_XHORSE: "OBD",
+    ADAPTER_PANDA: "OBD/CAN",
 }
+
+
+def adapter_type_from_label(label: str) -> str:
+    """Resolve internal adapter key ('xhorse' or 'panda') from a display label."""
+    txt = (label or "").strip().lower()
+    if txt == ADAPTER_LABELS[ADAPTER_PANDA].lower() or "can" in txt or "panda" in txt:
+        return ADAPTER_PANDA
+    return ADAPTER_XHORSE
 
 # J2534 Protocols
 PROTOCOL_ISO9141 = 3
@@ -268,6 +276,24 @@ def _detect_ftdi_serial_port() -> str:
     return "Not detected"
 
 
+def is_xhorse_cable_connected() -> bool:
+    """Return True if an FTDI/VCP USB serial port (Xhorse Mini VCI) is currently present."""
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DEVICEMAP\SERIALCOMM") as key:
+            i = 0
+            while True:
+                try:
+                    dev_name, _port_name, _ = winreg.EnumValue(key, i)
+                    i += 1
+                    if "VCP" in str(dev_name).upper() or "FTDI" in str(dev_name).upper():
+                        return True
+                except OSError:
+                    break
+    except OSError:
+        pass
+    return False
+
+
 J2534_PROTOCOL_MATRIX = [
     (3,   "ISO 9141-2 (K-Line)",      10400,  "10.4 kbps", "kline"),
     (4,   "ISO 14230 (KWP2000)",      10400,  "10.4 kbps", "kwp"),
@@ -419,7 +445,7 @@ def install_xhorse_driver() -> Tuple[bool, str]:
         return False, f"Σφάλμα κατά την εκτέλεση του installer: {e}"
 
 
-def check_panda_driver() -> Tuple[bool, bool, bool, str]:
+def check_panda_driver(probe_usb: bool = True) -> Tuple[bool, bool, bool, str]:
     """
     Ελέγχει αν το Comma Panda υποστηρίζεται στο σύστημα:
     Επιστρέφει: (ready: bool, package_ok: bool, device_plugged: bool, message: str)
@@ -429,13 +455,14 @@ def check_panda_driver() -> Tuple[bool, bool, bool, str]:
 
     # 2. Έλεγχος USB Device παρουσίας (VID 0x381a ή 0xbbaa)
     device_plugged = False
-    try:
-        cmd = 'powershell "Get-PnpDevice | Where-Object { $_.InstanceId -like \'*VID_381A*\' -or $_.InstanceId -like \'*VID_BBAA*\' } | Select-Object -ExpandProperty Status"'
-        res = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=5)
-        if "OK" in res.stdout or "Error" in res.stdout or "Degraded" in res.stdout:
-            device_plugged = True
-    except Exception:
-        pass
+    if probe_usb:
+        try:
+            cmd = 'powershell "Get-PnpDevice | Where-Object { $_.InstanceId -like \'*VID_381A*\' -or $_.InstanceId -like \'*VID_BBAA*\' } | Select-Object -ExpandProperty Status"'
+            res = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=5)
+            if "OK" in res.stdout or "Error" in res.stdout or "Degraded" in res.stdout:
+                device_plugged = True
+        except Exception:
+            pass
 
     if package_ok and device_plugged:
         return True, True, True, "Το Comma Panda είναι συνδεδεμένο και έτοιμο."
@@ -450,7 +477,14 @@ def check_panda_driver() -> Tuple[bool, bool, bool, str]:
 def install_panda_driver() -> Tuple[bool, str]:
     """
     Εγκαθιστά τη βιβλιοθήκη panda & libusb μέσω pip για Python.
+    Στο πακεταρισμένο EXE δεν εκτελεί sys.executable (θα άνοιγε 2ο παράθυρο).
     """
+    if getattr(sys, "frozen", False):
+        return False, (
+            "Η αυτόματη εγκατάσταση pip δεν υποστηρίζεται μέσα από το πακεταρισμένο EXE.\n\n"
+            "Για Comma Panda, εγκαταστήστε το WinUSB driver (μέσω Zadig) ή τρέξτε από Python περιβάλλον:\n"
+            "pip install panda libusb"
+        )
     try:
         cmd = [sys.executable, "-m", "pip", "install", "panda", "libusb"]
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=120)

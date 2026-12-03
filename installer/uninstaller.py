@@ -8,6 +8,7 @@ Supports Bilingual UI: English (Primary / Default) and Greek (Secondary).
 
 import sys
 import os
+import json
 import shutil
 import subprocess
 import tempfile
@@ -100,8 +101,55 @@ def remove_registry_keys():
             pass
 
 
-def perform_uninstall(target_dir, keep_logs=True):
-    """Removes all files, shortcuts, and registry entries."""
+MANIFEST_FILENAME = "install_manifest.json"
+LEGACY_SUITE_FILES = (
+    "Toyota Diagnostic Studio.exe",
+    "ToyotaDiagnosticStudio.exe",
+    "ToyotaDiagnosticSuite.exe",
+    "toyota_logo.ico",
+    "toyota_logo.png",
+    ".env",
+    MANIFEST_FILENAME,
+)
+LEGACY_SUITE_SUBDIRS = ("templates", "xhorse_driver", "gps", "tests", "catalog")
+RUNTIME_DATA_SUBDIRS = ("logs", "reports")
+RUNTIME_CONFIG_FILES = (
+    "templates/vehicles_registry.json",
+    "templates/gps_api_config.json",
+    "templates/cable_info.json",
+    "templates/vehicle_profile.json",
+    ".env",
+)
+
+
+def _safe_join_under(base_dir: str, rel_path: str):
+    """Resolve `rel_path` under `base_dir`, rejecting traversal outside `base_dir`."""
+    base_abs = os.path.abspath(base_dir)
+    cand_abs = os.path.abspath(os.path.join(base_abs, rel_path.replace("/", os.sep)))
+    if cand_abs == base_abs:
+        return None
+    if not cand_abs.startswith(base_abs + os.sep):
+        return None
+    return cand_abs
+
+
+def _remove_empty_dir_tree(path: str, stop_at: str) -> None:
+    """Walk upward from `path` removing empty directories until `stop_at`."""
+    stop_abs = os.path.abspath(stop_at)
+    cur = os.path.abspath(path)
+    while cur.startswith(stop_abs + os.sep):
+        try:
+            if os.path.isdir(cur) and not os.listdir(cur):
+                os.rmdir(cur)
+                cur = os.path.dirname(cur)
+                continue
+        except Exception:
+            pass
+        break
+
+
+def perform_uninstall(target_dir, keep_logs=True, _spawn_cleanup=True):
+    """Remove suite files listed in the manifest (never unrelated user files)."""
     # 1. Remove Desktop Shortcut
     dt_shortcut = os.path.join(get_desktop_dir(), "Toyota Diagnostic Suite.lnk")
     if os.path.exists(dt_shortcut):
@@ -121,41 +169,112 @@ def perform_uninstall(target_dir, keep_logs=True):
     # 3. Remove Registry
     remove_registry_keys()
 
-    # 4. Schedule directory removal
-    if keep_logs:
-        # Delete everything except logs and reports; schedule self-delete of uninstall.exe
-        if os.path.exists(target_dir):
-            for item in os.listdir(target_dir):
-                if item.lower() in ("logs", "reports"):
-                    continue
-                p = os.path.join(target_dir, item)
+    if not os.path.isdir(target_dir):
+        return
+
+    manifest_path = os.path.join(target_dir, MANIFEST_FILENAME)
+    manifest = None
+    if os.path.isfile(manifest_path):
+        try:
+            with open(manifest_path, "r", encoding="utf-8") as mf:
+                parsed = json.load(mf)
+            if isinstance(parsed, dict) and isinstance(parsed.get("files"), list):
+                manifest = parsed
+        except Exception:
+            manifest = None
+
+    # 4. Delete ONLY suite-owned files — never arbitrary contents of target_dir
+    if manifest is not None:
+        files_to_remove = list(manifest.get("files", []))
+        if not keep_logs:
+            files_to_remove.extend(RUNTIME_CONFIG_FILES)
+        for rel in files_to_remove:
+            norm_rel = str(rel).replace("\\", "/").lstrip("/")
+            if norm_rel in ("uninstall.exe", MANIFEST_FILENAME):
+                continue
+            if keep_logs and norm_rel == "templates/vehicle_profile.json":
+                continue
+            full_path = _safe_join_under(target_dir, norm_rel)
+            if full_path and os.path.isfile(full_path):
                 try:
-                    if os.path.isdir(p):
-                        shutil.rmtree(p, ignore_errors=True)
-                    else:
-                        os.remove(p)
+                    os.remove(full_path)
+                    _remove_empty_dir_tree(os.path.dirname(full_path), target_dir)
                 except Exception:
                     pass
-        uninst_self = os.path.join(target_dir, "uninstall.exe")
-        if os.path.exists(uninst_self):
-            cleanup_bat = os.path.join(tempfile.gettempdir(), "toyota_cleanup.bat")
-            with open(cleanup_bat, "w", encoding="utf-8") as f:
-                f.write('@echo off\n')
-                f.write('chcp 65001 >nul\n')
-                f.write('ping 127.0.0.1 -n 3 >nul\n')
-                f.write(f'del /f /q "{uninst_self}" >nul 2>&1\n')
-                f.write('del "%~f0" >nul 2>&1\n')
-            subprocess.Popen(["cmd.exe", "/c", cleanup_bat], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+        for sub in manifest.get("dirs", LEGACY_SUITE_SUBDIRS):
+            norm_sub = str(sub).strip("/\\")
+            if keep_logs and norm_sub.lower() in RUNTIME_DATA_SUBDIRS:
+                continue
+            sub_path = _safe_join_under(target_dir, norm_sub)
+            if sub_path and os.path.isdir(sub_path):
+                if not keep_logs and norm_sub.lower() in RUNTIME_DATA_SUBDIRS:
+                    shutil.rmtree(sub_path, ignore_errors=True)
+                else:
+                    try:
+                        if not os.listdir(sub_path):
+                            os.rmdir(sub_path)
+                    except Exception:
+                        pass
     else:
-        # Full deletion via self-deleting cmd
+        # Legacy installation without manifest: delete ONLY known suite paths
+        for fn in LEGACY_SUITE_FILES:
+            if fn == MANIFEST_FILENAME:
+                continue
+            p = _safe_join_under(target_dir, fn)
+            if p and os.path.isfile(p):
+                try:
+                    os.remove(p)
+                except Exception:
+                    pass
+        for sub in LEGACY_SUITE_SUBDIRS:
+            sub_p = _safe_join_under(target_dir, sub)
+            if sub_p and os.path.isdir(sub_p):
+                shutil.rmtree(sub_p, ignore_errors=True)
+        if not keep_logs:
+            for sub in RUNTIME_DATA_SUBDIRS:
+                sub_p = _safe_join_under(target_dir, sub)
+                if sub_p and os.path.isdir(sub_p):
+                    shutil.rmtree(sub_p, ignore_errors=True)
+
+    # Remove manifest itself
+    if os.path.isfile(manifest_path):
+        try:
+            os.remove(manifest_path)
+        except Exception:
+            pass
+
+    # Clean up remaining logs/reports if requested even when absent from manifest["dirs"]
+    if not keep_logs:
+        for sub in RUNTIME_DATA_SUBDIRS:
+            sub_p = _safe_join_under(target_dir, sub)
+            if sub_p and os.path.isdir(sub_p):
+                shutil.rmtree(sub_p, ignore_errors=True)
+
+    # Schedule removal of uninstall.exe and remove target_dir ONLY if completely empty (rmdir without /s)
+    uninst_self = os.path.join(target_dir, "uninstall.exe")
+    if _spawn_cleanup:
         cleanup_bat = os.path.join(tempfile.gettempdir(), "toyota_cleanup.bat")
         with open(cleanup_bat, "w", encoding="utf-8") as f:
             f.write('@echo off\n')
             f.write('chcp 65001 >nul\n')
             f.write('ping 127.0.0.1 -n 3 >nul\n')
-            f.write(f'rmdir /s /q "{target_dir}" >nul 2>&1\n')
+            if os.path.exists(uninst_self):
+                f.write(f'del /f /q "{uninst_self}" >nul 2>&1\n')
+            f.write(f'rmdir "{target_dir}" >nul 2>&1\n')
             f.write('del "%~f0" >nul 2>&1\n')
         subprocess.Popen(["cmd.exe", "/c", cleanup_bat], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    else:
+        if os.path.isfile(uninst_self):
+            try:
+                os.remove(uninst_self)
+            except Exception:
+                pass
+        try:
+            if os.path.isdir(target_dir) and not os.listdir(target_dir):
+                os.rmdir(target_dir)
+        except Exception:
+            pass
 
 
 class UninstallerApp(tk.Tk):
