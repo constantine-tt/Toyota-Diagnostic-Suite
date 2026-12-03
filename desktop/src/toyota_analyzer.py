@@ -605,9 +605,9 @@ def analyze_electrical(records, gps_summary=None):
         if mean_rpm <= 300:
             diag = "Χαμηλή τάση μπαταρίας (<11.5V) με σβηστό κινητήρα"
         elif min_v < 12.0:
-            diag = "Βαθιά βύθιση τάσης (<12.0V) υπό φορτίο EMPS"
+            diag = "Βαθιά βύθιση τάσης (<12.0V) υπό φορτίο"
         else:
-            diag = "Ήπια πτώση τάσης στο ρελαντί (630-650 RPM + τιμόνι EMPS)"
+            diag = "Ήπια πτώση τάσης (<13.3V) υπό ηλεκτρικό φορτίο"
 
         sag_events.append({
             "start": t_start,
@@ -1071,12 +1071,12 @@ def generate_html_report(filepath, records, elec, fuel, gps_summary=None, gps_fi
         en_i2 = (
             f"<strong>Electrical stability alert ({elec['sag_count']} voltage sag(s)):</strong> "
             f"Minimum voltage dropped to <strong>{elec['v_min']} V</strong> (avg {elec['v_avg']} V, "
-            f"spikes &gt;{OVERVOLT_V:.1f}V: {elec['spike_count']}). Inspect battery terminals, alternator belt, and EMPS ground strap."
+            f"spikes &gt;{OVERVOLT_V:.1f}V: {elec['spike_count']}). Inspect battery terminals, alternator belt, and ground straps."
         )
         el_i2 = (
             f"<strong>Ειδοποίηση ηλεκτρικής ευστάθειας ({elec['sag_count']} πτώσεις τάσης):</strong> "
             f"Η ελάχιστη τάση έπεσε στα <strong>{elec['v_min']} V</strong> (μέση {elec['v_avg']} V, "
-            f"υπερτάσεις &gt;{OVERVOLT_V:.1f}V: {elec['spike_count']}). Ελέγξτε πόλους μπαταρίας, ιμάντα δυναμό και γείωση EMPS."
+            f"υπερτάσεις &gt;{OVERVOLT_V:.1f}V: {elec['spike_count']}). Ελέγξτε πόλους μπαταρίας, ιμάντα δυναμό και γειώσεις."
         )
     else:
         en_i2 = (
@@ -1132,7 +1132,7 @@ def generate_html_report(filepath, records, elec, fuel, gps_summary=None, gps_fi
             "th_ign": "Ignition Timing",
             "no_pulls": "No acceleration pulls with MAF &gt; 35 g/s detected.",
             "sec_map": "GPS Track & Incident Points (Teltonika FMB920)",
-            "leg_sag": "● EMPS Voltage Sag",
+            "leg_sag": "● Voltage Sag",
             "leg_wot": "● WOT Acceleration",
             "leg_track": "━ Route Track",
             "chart_volt": "Circuit Voltage (V)",
@@ -1174,7 +1174,7 @@ def generate_html_report(filepath, records, elec, fuel, gps_summary=None, gps_fi
             "th_ign": "Έλεγχος Αβάνς",
             "no_pulls": "Δεν εντοπίστηκαν επιταχύνσεις με MAF &gt; 35 g/s.",
             "sec_map": "Διαδρομή GPS & Σημεία Συμβάντων (Teltonika FMB920)",
-            "leg_sag": "● Βύθιση Τάσης EMPS",
+            "leg_sag": "● Βύθιση Τάσης",
             "leg_wot": "● Επιτάχυνση WOT",
             "leg_track": "━ Διαδρομή GPS",
             "chart_volt": "Τάση Κυκλώματος (V)",
@@ -1876,7 +1876,7 @@ def generate_report_text(filepath, elec, fuel, gps_summary=None, gps_file=None, 
         lines.append(f"• Αρχείο GPS Tracker: {os.path.basename(gps_file) if gps_file else 'N/A'} (Συγχρονισμένα σημεία: {gps_summary['matched_count']}){fb_note}")
     lines.append("")
 
-    lines.append(" [1] ΣΤΟΧΟΣ Α: ΗΛΕΚΤΡΙΚΗ ΕΥΣΤΑΘΕΙΑ, ΒΥΘΙΣΕΙΣ EMPS & ΥΠΕΡΤΑΣΕΙΣ ΔΥΝΑΜΟ")
+    lines.append(" [1] ΣΤΟΧΟΣ Α: ΗΛΕΚΤΡΙΚΗ ΕΥΣΤΑΘΕΙΑ, ΒΥΘΙΣΕΙΣ ΤΑΣΗΣ & ΥΠΕΡΤΑΣΕΙΣ ΔΥΝΑΜΟ")
     lines.append("-" * 78)
     lines.append(f"  Εύρος Τάσης: Vmin = {elec.get('v_min', 0):.2f} V | Vavg = {elec.get('v_avg', 0):.2f} V | Vmax = {elec.get('v_max', 0):.2f} V")
     lines.append(f"  Πτώσεις < 13.3V στο ρελαντί: {elec.get('sag_count', 0)} | Υπερτάσεις > {OVERVOLT_V:.1f}V: {elec.get('spike_count', 0)}")
@@ -1920,14 +1920,14 @@ def generate_report_text(filepath, elec, fuel, gps_summary=None, gps_file=None, 
     elif vmin < 11.5:
         lines.append("  • Ηλεκτρικό Σύστημα: ΚΡΙΣΙΜΗ ΒΥΘΙΣΗ (< 11.5V). Ελέγξτε άμεσα πόλους μπαταρίας, κύρια γείωση και δυναμό.")
     elif vmin < 12.0:
-        lines.append("  • Ηλεκτρικό Σύστημα: ΒΥΘΙΣΗ ΤΑΣΗΣ (< 12.0V) υπό φορτίο τιμονιού EMPS στο ρελαντί. Συνιστάται έλεγχος ιμάντα και ρυθμιστή τάσης.")
+        lines.append("  • Ηλεκτρικό Σύστημα: ΒΥΘΙΣΗ ΤΑΣΗΣ (< 12.0V) υπό φορτίο στο ρελαντί. Συνιστάται έλεγχος μπαταρίας, ιμάντα και ρυθμιστή τάσης.")
     elif sag_c > 0:
-        lines.append("  • Ηλεκτρικό Σύστημα: Ήπιες πτώσεις τάσης στο ρελαντί (630-650 RPM) φυσιολογικές για EMPS.")
+        lines.append("  • Ηλεκτρικό Σύστημα: Ήπιες πτώσεις τάσης (< 13.3V) υπό ηλεκτρικό φορτίο.")
     else:
         lines.append("  • Ηλεκτρικό Σύστημα: ΑΡΙΣΤΟ. Σταθερή τάση φόρτισης, καμία βύθιση κάτω από 13.3V.")
 
     if fuel and fuel.get("idle") and abs(fuel["idle"]["avg_total"]) > 15:
-        lines.append(f"  • Τροφοδοσία Καυσίμου: ΠΡΟΕΙΔΟΠΟΙΗΣΗ. Αυξημένο Total Trim ρελαντί ({fuel['idle']['avg_total']:+.1f}%). Πιθανή διαρροή υποπίεσης (vacuum leak).")
+        lines.append(f"  • Τροφοδοσία Καυσίμου: ΠΡΟΕΙΔΟΠΟΙΗΣΗ. Αυξημένο Total Trim ρελαντί ({fuel['idle']['avg_total']:+.1f}%). Ελέγξτε παροχή καυσίμου, αισθητήρα MAF ή μπεκ.")
     elif fuel and fuel.get("cruise") and abs(fuel["cruise"]["avg_total"]) > 15:
         lines.append(f"  • Τροφοδοσία Καυσίμου: ΠΡΟΕΙΔΟΠΟΙΗΣΗ. Αυξημένο Total Trim ταξιδιού ({fuel['cruise']['avg_total']:+.1f}%). Ελέγξτε πίεση βενζίνης ή αισθητήρα MAF.")
     else:
@@ -2167,7 +2167,7 @@ class InAppReportViewer(tk.Frame):
 
         c1_box = tk.Frame(f, bg="#1e293b", padx=6, pady=4)
         c1_box.grid(row=0, column=0, sticky="nsew", pady=2)
-        tk.Label(c1_box, text="⚡ ΠΡΟΦΙΛ ΤΑΣΗΣ ECU & ΜΠΑΤΑΡΙΑΣ (V) [Κόκκινη Γραμμή Ασφαλείας 12.0V - Όριο EMPS]",
+        tk.Label(c1_box, text="⚡ ΤΑΣΗ ECU & ΜΠΑΤΑΡΙΑΣ (V) [Κόκκινη Γραμμή Ασφαλείας 12.0V]",
                  font=("Segoe UI", 8, "bold"), fg="#38bdf8", bg="#1e293b").pack(anchor="w")
         self.cv_volt = tk.Canvas(c1_box, bg="#0f172a", highlightthickness=0, height=130)
         self.cv_volt.pack(fill=tk.BOTH, expand=True)
@@ -2292,7 +2292,7 @@ class InAppReportViewer(tk.Frame):
             cv.create_line(pad_l + 130, 10, pad_l + 145, 10, fill="#34d399", width=2)
             cv.create_text(pad_l + 150, 10, text="Τάση Μπαταρίας (GPS)", fill="#34d399", font=("Segoe UI", 7, "bold"), anchor="w")
         cv.create_line(pad_l + 270, 10, pad_l + 285, 10, fill="#ef4444", width=2, dash=(3, 3))
-        cv.create_text(pad_l + 290, 10, text="Όριο EMPS 12.0V", fill="#ef4444", font=("Segoe UI", 7), anchor="w")
+        cv.create_text(pad_l + 290, 10, text="Όριο 12.0V", fill="#ef4444", font=("Segoe UI", 7), anchor="w")
 
     def draw_trim_chart(self):
         cv = self.cv_trim
@@ -2538,7 +2538,7 @@ def show_in_app_report_window(filepath, records, elec, fuel, gps_summary=None, g
     else:
         top = tk.Toplevel(parent)
 
-    top.title("📊 Toyota Diagnostic Suite - Διαγνωστική Έκθεση & Ανάλυση Τηλεμετρίας")
+    top.title("📊 Toyota Diagnostic Suite Pro - Διαγνωστική Έκθεση & Ανάλυση Τηλεμετρίας")
     top.geometry("1060x720")
     top.minsize(850, 580)
     top.configure(bg="#0b1120")

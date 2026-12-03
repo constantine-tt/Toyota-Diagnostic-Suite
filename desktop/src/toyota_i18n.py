@@ -108,14 +108,14 @@ def set_language(lang: str) -> str:
 TRANSLATIONS = {
     "en": {
         # Window & Header
-        "app_title": "Toyota Diagnostic Suite Pro (J2534 PassThru & CAN)",
+        "app_title": "Toyota Diagnostic Suite Pro",
         "hdr_vehicle": "🚗 Vehicle:",
         "status_disconnected": "● DISCONNECTED",
         "status_connecting": "● CONNECTING...",
         "status_probing": "● PROBING ECU...",
         "status_reconnecting": "● RECONNECTING K-LINE...",
         "status_hardware": "● J2534 HARDWARE ONLINE",
-        "btn_connect": "🟢 Connect Hardware",
+        "btn_connect": "🟢 Connect",
         "btn_disconnect": "🔴 Disconnect",
         "btn_about": "ℹ️ About",
 
@@ -128,7 +128,7 @@ TRANSLATIONS = {
         "tab_setup": "  🛠️ Settings  ",
 
         # Statusbar
-        "status_ready": "⚡ Ready. Select «Connect Hardware» to start.",
+        "status_ready": "⚡ Ready. Select «Connect» to start.",
         "status_connected": "Connected successfully ({mode}).",
         "status_probe_hint": " Active Tests / Mode 21 not detected yet: run «Re-Probe ECU» in Settings (takes about a minute).",
         "log_need_connection": "Wait until the status shows Connected before starting a log. Nothing is recorded while connecting.",
@@ -174,7 +174,7 @@ TRANSLATIONS = {
         "mode_info_v_enh_fast": "5 Mode 01 + 8 core Mode 21 (VVT, Knock, Inj PW, A/F)",
         "mode_info_v_enh_full": "11 Mode 01 + all 36 Mode 21 PIDs",
         "mode_info_r_best": "Best for",
-        "mode_info_v_best_fast": "WOT pulls, advance/knock checks, MAF/IDC curve, EMPS sags",
+        "mode_info_v_best_fast": "WOT pulls, advance/knock checks, MAF/IDC curve, voltage sags",
         "mode_info_v_best_full": "General diagnostics, warm-up, OBD vs GPS speed, TPS & closed/open loop",
         "mode_info_close": "Close",
         "mode_info_hint": ("⚡ FAST = 6 PIDs @ ~1.2 Hz (no speed/load) · FULL = 10 PIDs @ ~0.7 Hz "
@@ -188,8 +188,8 @@ TRANSLATIONS = {
         "card_ect_t": "COOLANT TEMP (ECT)",
         "card_ect_s": "Coolant Sensor",
         "card_adv_t": "IGNITION ADV (°)",
-        "volt_sag_sub": "⚠️ EMPS SAG < 12.0V!",
-        "osc_volt": "⚡ ECU VOLTAGE OSCILLOSCOPE (V) - 12.0V Red Safety Line for EMPS Sags",
+        "volt_sag_sub": "⚠️ LOW VOLTAGE < 12.0V!",
+        "osc_volt": "⚡ ECU Voltage",
         "osc_dyn": "🏎️ RPM OSCILLOSCOPE (Green: RPM) & FUEL TRIM (Yellow: % with ±15% Limits)",
 
         # Tab 2: Health Check
@@ -219,7 +219,7 @@ TRANSLATIONS = {
         "dtc_clear_rejected": "Rejected",
         "dtc_clear_unconfirmed": "No acknowledgement",
         "dtc_clear_skipped": "Not attempted",
-        "dtc_scanning_status": "Running 5-ECU Health Check (EFI, EMPS, ABS, SRS, Immo)...",
+        "dtc_scanning_status": "Running 5-ECU Health Check (EFI, EPS, ABS, SRS, Immo)...",
         "dtc_done_faults": "Health Check complete: Found {n} fault code(s)!",
         "dtc_done_clean": "Health Check complete: All ECUs clean (0 faults)!",
         "dtc_done_no_resp": "Health Check complete: No ECU responded. Check ignition ON and cable connection.",
@@ -246,7 +246,7 @@ TRANSLATIONS = {
         "act_ac": "❄️ A/C Clutch (3x)",
         "act_mil": "💡 Test MIL Bulb (3x)",
         "act_evap": "💨 EVAP Purge VSV",
-        "act_emps": "⚠️ EMPS P/S Lamp",
+        "act_emps": "⚠️ EPS P/S Lamp",
         "act_console_title": "💻 TECHSTREAM MODE 0x30 CONSOLE",
         "act_ready": "Ready for testing",
         "act_sys_init": "[SYSTEM] Select any test to start a Techstream Mode 0x30 / KWP2000 command.\n",
@@ -303,8 +303,8 @@ TRANSLATIONS = {
         "btn_browse": "Browse...",
         "btn_latest": "Latest",
         "btn_auto": "Auto",
-        "btn_sync_obd": "☁️ Sync OBD",
-        "btn_dl_gps_range": "📅 Download GPS (Today/Yesterday)...",
+        "btn_sync_obd": "☁️ Sync",
+        "btn_dl_gps_range": "📅 Custom",
         "btn_run_an": "📊 Run Full Analysis",
         "btn_popout": "🔍 Open Full Window",
         "btn_export_txt": "💾 Export (.txt)",
@@ -398,7 +398,7 @@ TRANSLATIONS = {
         "cable_use_j1850_vpw": "Older GM / US vehicles",
         "cable_use_j1850_pwm": "Older Ford vehicles",
         "cable_use_sci": "Legacy Chrysler only (not used by Toyota)",
-        "cable_summary_ok": "💡 Summary: Cable is 100% functional and supports both K-Line (older Toyota) and CAN / ISO 15765-2 (newer Toyota, VIN, UDS, Customizations). Click «🟢 Connect Hardware» to start.",
+        "cable_summary_ok": "💡 Summary: Cable is 100% functional and supports both K-Line (older Toyota) and CAN / ISO 15765-2 (newer Toyota, VIN, UDS, Customizations). Click «🟢 Connect» to start.",
         "cable_summary_partial": "💡 Summary: J2534 interface responded, but some expected Toyota protocols were unavailable.",
         "pd_title": "2. Comma Panda (Direct USB CAN)",
         "pd_ok": "🟢 Ready",
@@ -419,9 +419,9 @@ TRANSLATIONS = {
         "gps_btn_test": "🔌 Test Connection & Find IMEI",
         "gps_btn_dl": "📅 Download GPS (Today/Yesterday/etc.)...",
         "scan_title": "🔬 Advanced PID & DID Scanner (Toyota Mode 21 & Mode 22 UDS)",
-        "scan_desc": "Brute-force discovery of proprietary parameters for the Denso ECU and EMPS power steering module.",
+        "scan_desc": "Brute-force discovery of proprietary parameters for the Engine ECU and Electric Power Steering (EPS).",
         "scan_btn_21": "▶️ Scan Mode 21 PIDs (0x00-0x7F)",
-        "scan_btn_22": "▶️ Scan Mode 22 DIDs (EMPS & EFI)",
+        "scan_btn_22": "▶️ Scan Mode 22 DIDs (EPS & EFI)",
         "scan_btn_01_30": "▶️ Scan Mode 01 (A0-FF) & 30",
         "scan_btn_reprobe": "🔄 Re-Probe ECU",
         "scan_btn_open_log": "📄 Open App Log",
@@ -462,12 +462,12 @@ TRANSLATIONS = {
         "gps_dl_close": "Close",
 
         # About Dialog
-        "about_title": "About Toyota Diagnostic Suite",
+        "about_title": "About Toyota Diagnostic Suite Pro",
         "about_sub": "Specially crafted for Toyota / Lexus vehicles with K-Line & CAN bus protocols",
         "about_subsys": "Core Suite Subsystems:",
         "about_close": "Close",
         "about_f1": "Live Telemetry & Dual Digital Oscilloscopes (V_batt, RPM, Trims, MAF, ECT)",
-        "about_f2": "5-ECU Health Check (Denso EFI, EMPS Steering, ABS/VSC, SRS Airbags, Immobiliser)",
+        "about_f2": "5-ECU Health Check (EFI, EPS Steering, ABS/VSC, SRS Airbags, Immobiliser)",
         "about_f3": "Active Actuator Tests (Techstream Mode 0x30 / KWP2000)",
         "about_f4": "Factory Customizations (Techstream OEM Customizations via catalog.sqlite)",
         "about_f5": "Integrated Log & FMB920 GPS Tracker Analysis (Skytrack API & Voltage Sags)",
@@ -475,7 +475,7 @@ TRANSLATIONS = {
 
         # InAppReportViewer
         "rep_hdr_title": "📊 DIAGNOSTIC REPORT & TELEMETRY ANALYSIS",
-        "rep_v_danger": "⚠️ WARNING: VOLTAGE SAGS UNDER EMPS LOAD",
+        "rep_v_danger": "⚠️ WARNING: LOW VOLTAGE SAGS DETECTED",
         "rep_v_warn": "🟡 CAUTION: MILD DEVIATIONS (CHECK VOLTAGE/TRIMS)",
         "rep_v_ok": "🟢 SYSTEM HEALTHY: ALL READINGS WITHIN SPEC",
         "rep_meta": "Vehicle: {veh}  |  File: {file}  |  Samples: {n}",
@@ -499,14 +499,14 @@ TRANSLATIONS = {
 
     "el": {
         # Window & Header
-        "app_title": "Toyota Diagnostic Suite Pro (J2534 PassThru & CAN)",
+        "app_title": "Toyota Diagnostic Suite Pro",
         "hdr_vehicle": "🚗 Όχημα:",
         "status_disconnected": "● ΑΠΟΣΥΝΔΕΔΕΜΕΝΟ",
         "status_connecting": "● ΣΥΝΔΕΣΗ...",
         "status_probing": "● ΑΝΙΧΝΕΥΣΗ ECU...",
         "status_reconnecting": "● ΕΠΑΝΑΣΥΝΔΕΣΗ K-LINE...",
         "status_hardware": "● J2534 HARDWARE ONLINE",
-        "btn_connect": "🟢 Σύνδεση Hardware",
+        "btn_connect": "🟢 Σύνδεση",
         "btn_disconnect": "🔴 Αποσύνδεση",
         "btn_about": "ℹ️ About",
 
@@ -519,7 +519,7 @@ TRANSLATIONS = {
         "tab_setup": "  🛠️ Ρυθμίσεις  ",
 
         # Statusbar
-        "status_ready": "⚡ Έτοιμο. Επιλέξτε «Σύνδεση Hardware» για εκκίνηση.",
+        "status_ready": "⚡ Έτοιμο. Επιλέξτε «Σύνδεση» για εκκίνηση.",
         "status_connected": "Συνδέθηκε επιτυχώς ({mode}).",
         "status_probe_hint": " Active Tests / Mode 21 δεν έχουν ανιχνευθεί ακόμα: τρέξτε «Re-Probe ECU» στις Ρυθμίσεις (περίπου ένα λεπτό).",
         "log_need_connection": "Περιμένετε να δείξει «Συνδέθηκε» πριν ξεκινήσετε καταγραφή. Όσο γίνεται η σύνδεση δεν καταγράφεται τίποτα.",
@@ -565,7 +565,7 @@ TRANSLATIONS = {
         "mode_info_v_enh_fast": "5 Mode 01 + 8 βασικά Mode 21 (VVT, Knock, Inj PW, A/F)",
         "mode_info_v_enh_full": "11 Mode 01 + όλα τα 36 Mode 21 PIDs",
         "mode_info_r_best": "Ιδανικό για",
-        "mode_info_v_best_fast": "Πατήματα WOT, έλεγχο αβάνς/knock, καμπύλη MAF/IDC, EMPS sags",
+        "mode_info_v_best_fast": "Πατήματα WOT, έλεγχο αβάνς/knock, καμπύλη MAF/IDC, βυθίσεις τάσης",
         "mode_info_v_best_full": "Γενική διάγνωση, ζέσταμα κινητήρα, σύγκριση ταχυμέτρου OBD vs GPS, έλεγχο TPS & Closed/Open Loop",
         "mode_info_close": "Κλείσιμο",
         "mode_info_hint": ("⚡ FAST = 6 PIDs @ ~1,2 Hz (χωρίς ταχύτητα/φορτίο) · FULL = 10 PIDs @ ~0,7 Hz "
@@ -579,8 +579,8 @@ TRANSLATIONS = {
         "card_ect_t": "ΘΕΡΜΟΚΡΑΣΙΑ (ECT)",
         "card_ect_s": "Αισθητήρας Ψυκτικού",
         "card_adv_t": "ΑΒΑΝΣ (ADVANCE)",
-        "volt_sag_sub": "⚠️ ΒΥΘΙΣΗ EMPS < 12.0V!",
-        "osc_volt": "⚡ ΠΑΛΜΟΓΡΑΦΟΣ ΤΑΣΗΣ ECU (V) - Κόκκινη Γραμμή Ασφαλείας 12.0V για Βυθίσεις EMPS",
+        "volt_sag_sub": "⚠️ ΧΑΜΗΛΗ ΤΑΣΗ < 12.0V!",
+        "osc_volt": "⚡ Τάση ECU",
         "osc_dyn": "🏎️ ΠΑΛΜΟΓΡΑΦΟΣ ΣΤΡΟΦΩΝ (Πράσινο: RPM) & FUEL TRIM (Κίτρινο: % με Όρια ±15%)",
 
         # Tab 2: Health Check
@@ -610,7 +610,7 @@ TRANSLATIONS = {
         "dtc_clear_rejected": "Απορρίφθηκε",
         "dtc_clear_unconfirmed": "Χωρίς επιβεβαίωση",
         "dtc_clear_skipped": "Δεν επιχειρήθηκε",
-        "dtc_scanning_status": "Εκτέλεση Health Check 5 εγκεφάλων (EFI, EMPS, ABS, SRS, Immo)...",
+        "dtc_scanning_status": "Εκτέλεση Health Check 5 εγκεφάλων (EFI, EPS, ABS, SRS, Immo)...",
         "dtc_done_faults": "Health Check ολοκληρώθηκε: Εντοπίστηκαν {n} κωδικοί βλάβης!",
         "dtc_done_clean": "Health Check ολοκληρώθηκε: Όλοι οι εγκέφαλοι είναι καθαροί (0 βλάβες)!",
         "dtc_done_no_resp": "Health Check ολοκληρώθηκε: Κανένας εγκέφαλος δεν αποκρίθηκε. Ελέγξτε διακόπτη ON & καλώδιο.",
@@ -637,7 +637,7 @@ TRANSLATIONS = {
         "act_ac": "❄️ A/C Clutch (3x)",
         "act_mil": "💡 Test MIL Bulb (3x)",
         "act_evap": "💨 EVAP Purge VSV",
-        "act_emps": "⚠️ EMPS P/S Lamp",
+        "act_emps": "⚠️ EPS P/S Lamp",
         "act_console_title": "💻 ΚΟΝΣΟΛΑ TECHSTREAM MODE 0x30",
         "act_ready": "Έτοιμο για δοκιμή",
         "act_sys_init": "[SYSTEM] Επιλέξτε οποιοδήποτε τεστ για έναρξη εντολής Techstream Mode 0x30 / KWP2000.\n",
@@ -694,8 +694,8 @@ TRANSLATIONS = {
         "btn_browse": "Αναζήτηση...",
         "btn_latest": "Τελευταίο",
         "btn_auto": "Αυτόματο",
-        "btn_sync_obd": "☁️ Συγχρ. OBD",
-        "btn_dl_gps_range": "📅 Λήψη GPS (Σήμερα/Χθες)...",
+        "btn_sync_obd": "☁️ Sync",
+        "btn_dl_gps_range": "📅 Custom",
         "btn_run_an": "📊 Εκτέλεση Πλήρους Ανάλυσης",
         "btn_popout": "🔍 Προβολή σε Πλήρες Παράθυρο",
         "btn_export_txt": "💾 Εξαγωγή (.txt)",
@@ -789,7 +789,7 @@ TRANSLATIONS = {
         "cable_use_j1850_vpw": "Παλαιότερα GM / αμερικανικά οχήματα",
         "cable_use_j1850_pwm": "Παλαιότερα Ford",
         "cable_use_sci": "Μόνο παλιά Chrysler — δεν χρειάζεται στα Toyota",
-        "cable_summary_ok": "💡 Συμπέρασμα: Το καλώδιο είναι 100% λειτουργικό και υποστηρίζει τόσο K-Line (παλαιότερα Toyota) όσο και CAN / ISO 15765-2 (νεότερα Toyota, VIN, UDS, Customizations). Πατήστε «🟢 Σύνδεση Hardware».",
+        "cable_summary_ok": "💡 Συμπέρασμα: Το καλώδιο είναι 100% λειτουργικό και υποστηρίζει τόσο K-Line (παλαιότερα Toyota) όσο και CAN / ISO 15765-2 (νεότερα Toyota, VIN, UDS, Customizations). Πατήστε «🟢 Σύνδεση».",
         "cable_summary_partial": "💡 Συμπέρασμα: Το interface απάντησε, αλλά λείπουν ορισμένα αναμενόμενα πρωτόκολλα Toyota.",
         "pd_title": "2. Comma Panda (Direct USB CAN)",
         "pd_ok": "🟢 Έτοιμο",
@@ -810,9 +810,9 @@ TRANSLATIONS = {
         "gps_btn_test": "🔌 Δοκιμή Σύνδεσης & Εύρεση IMEI",
         "gps_btn_dl": "📅 Αυτόνομη Λήψη GPS (Σήμερα/Χθες/κλπ)...",
         "scan_title": "🔬 Προηγμένη Σάρωση PIDs & DIDs (Toyota Mode 21 & Mode 22 UDS)",
-        "scan_desc": "Brute-force ανακάλυψη ιδιοταγών παραμέτρων του εγκεφάλου Denso και της μονάδας ηλεκτρικού τιμονιού EMPS.",
+        "scan_desc": "Brute-force ανακάλυψη ιδιοταγών παραμέτρων του εγκεφάλου κινητήρα και του ηλεκτρικού τιμονιού (EPS).",
         "scan_btn_21": "▶️ Σάρωση Mode 21 PIDs (0x00-0x7F)",
-        "scan_btn_22": "▶️ Σάρωση Mode 22 DIDs (EMPS & EFI)",
+        "scan_btn_22": "▶️ Σάρωση Mode 22 DIDs (EPS & EFI)",
         "scan_btn_01_30": "▶️ Σάρωση Mode 01 (A0-FF) & 30",
         "scan_btn_reprobe": "🔄 Επανέλεγχος ECU (Re-Probe)",
         "scan_btn_open_log": "📄 Άνοιγμα App Log",
@@ -853,12 +853,12 @@ TRANSLATIONS = {
         "gps_dl_close": "Κλείσιμο",
 
         # About Dialog
-        "about_title": "Σχετικά με το Toyota Diagnostic Suite",
+        "about_title": "Σχετικά με το Toyota Diagnostic Suite Pro",
         "about_sub": "Ειδικά σχεδιασμένο για οχήματα Toyota / Lexus με πρωτόκολλα K-Line & CAN bus",
         "about_subsys": "Βασικά Υποσυστήματα Σουίτας:",
         "about_close": "Κλείσιμο",
         "about_f1": "Ζωντανή Τηλεμετρία & Διπλοί Ψηφιακοί Παλμογράφοι (V_batt, RPM, Trims, MAF, ECT)",
-        "about_f2": "Έλεγχος 5 Εγκεφάλων (Denso EFI, EMPS Τιμόνι, ABS/VSC, SRS Αερόσακοι, Immobiliser)",
+        "about_f2": "Έλεγχος 5 Εγκεφάλων (EFI, Ηλ. Τιμόνι EPS, ABS/VSC, SRS Αερόσακοι, Immobiliser)",
         "about_f3": "Ενεργά Τεστ Ενεργοποιητών (Techstream Active Actuator Tests Mode 0x30 / KWP2000)",
         "about_f4": "Εργοστασιακές Προσαρμογές (Techstream OEM Customizations μέσω catalog.sqlite)",
         "about_f5": "Ενσωματωμένη Ανάλυση Log & FMB920 GPS Tracker (Skytrack API & Πτώσεις Τάσης)",
@@ -866,7 +866,7 @@ TRANSLATIONS = {
 
         # InAppReportViewer
         "rep_hdr_title": "📊 ΔΙΑΓΝΩΣΤΙΚΗ ΕΚΘΕΣΗ & ΑΝΑΛΥΣΗ ΤΗΛΕΜΕΤΡΙΑΣ",
-        "rep_v_danger": "⚠️ ΠΡΟΣΟΧΗ: ΒΥΘΙΣΕΙΣ ΤΑΣΗΣ ΥΠΟ ΦΟΡΤΙΟ EMPS",
+        "rep_v_danger": "⚠️ ΠΡΟΣΟΧΗ: ΒΥΘΙΣΕΙΣ ΤΑΣΗΣ ΚΑΤΩ ΑΠΟ 12.0V",
         "rep_v_warn": "🟡 ΠΡΟΕΙΔΟΠΟΙΗΣΗ: ΗΠΙΕΣ ΑΠΟΚΛΙΣΕΙΣ (ΕΛΕΓΞΤΕ ΤΑΣΗ/TRIMS)",
         "rep_v_ok": "🟢 ΣΥΣΤΗΜΑ ΥΓΙΕΣ: ΟΛΕΣ ΟΙ ΜΕΤΡΗΣΕΙΣ ΕΝΤΟΣ ΟΡΙΩΝ",
         "rep_meta": "Όχημα: {veh}  |  Αρχείο: {file}  |  Δείγματα: {n}",

@@ -20,6 +20,9 @@
 - `installer/` — `installer.py`, `uninstaller.py`, `ToyotaDiagnosticStudio_Setup.spec`
 
 ## Πρόσφατες Ενημερώσεις
+- **2026-12-03 · UI Labels & Reports (`toyota_i18n.py`, `toyota_studio.py`, `toyota_analyzer.py`)**:
+  - Ο τίτλος παραθύρου/About έγινε `Toyota Diagnostic Suite Pro`, το κουμπί σύνδεσης `Connect` (`Σύνδεση`), το γράφημα τάσης `ECU Voltage` (`Τάση ECU`), και τα κουμπιά στο Analysis & GPS `Sync` και `Custom`.
+  - Αφαιρέθηκαν οι αναφορές σε `EMPS` (π.χ. `EPS` σε generic ECU labels, γενικά μηνύματα τάσης χωρίς EMPS) και `air/vacuum leak` από μενού, γραφήματα και αναφορές (HTML, text, in-app).
 - **2026-12-03 · GPRS.gr GPS API (`toyota_gps_api.py`, `test_gps_api.py`)**:
   - Το `login_web()` και το `download_history_web_csv()` καταγράφουν πλέον αναλυτικά το `_last_web_error` (λάθος credentials, κενή απάντηση export).
   - Στο `download_history_to_csv()`, αν το web login πετύχει αλλά το `fn_export.php` επιστρέψει κενό αποτέλεσμα, γίνεται έλεγχος με `fetch_objects_web()` και επιστρέφεται σαφές μήνυμα με τις διαθέσιμες συσκευές/IMEI του λογαριασμού αντί για πτώση στα ανενεργά REST/V1 endpoints (`404`).

@@ -877,7 +877,7 @@ class ToyotaStudioApp(tk.Tk):
         super().__init__()
         setup_app_logging(get_data_subdir("logs"))
         self._gui_log_handler = None
-        self.title("Toyota Diagnostic Suite Pro (J2534 PassThru & CAN)")
+        self.title("Toyota Diagnostic Suite Pro")
         self.geometry("1220x860")
         self.minsize(1050, 720)
         self.configure(bg="#090d16")
@@ -2753,7 +2753,7 @@ class ToyotaStudioApp(tk.Tk):
                 if grid_v == 12.0:
                     col = "#ef4444"
                     dash = (3, 3)
-                    txt = "12.0V EMPS SAG ALERT"
+                    txt = "12.0V Low Voltage"
                 elif grid_v == 13.5:
                     col = "#0284c7"
                     dash = (2, 4)
@@ -4378,8 +4378,8 @@ class ToyotaStudioApp(tk.Tk):
                     m22 = "YES" if caps.get("mode22_emps_supported") else "NO"
 
                     summary = (
-                        f"[PROBE] Done -> Protocol: {proto} ({init_m}) | EFI: {efi_a} | EMPS: {emps_a}\n"
-                        f"        Mode 21: {m21} | Active Tests (Mode 30): {m30} | EMPS Mode 22: {m22}"
+                        f"[PROBE] Done -> Protocol: {proto} ({init_m}) | EFI: {efi_a} | EPS: {emps_a}\n"
+                        f"        Mode 21: {m21} | Active Tests (Mode 30): {m30} | EPS Mode 22: {m22}"
                     )
                     if hasattr(self, "txt_setup_log") and self.txt_setup_log.winfo_exists():
                         self.txt_setup_log.insert(tk.END, summary + "\n")
@@ -4524,7 +4524,7 @@ class ToyotaStudioApp(tk.Tk):
 
         self._diag_busy = True
         self._set_scan_buttons_state(tk.DISABLED)
-        self._log_setup("\n[SCAN] Starting Mode 22 scan (EFI + EMPS)...")
+        self._log_setup("\n[SCAN] Starting Mode 22 scan (EFI + EPS)...")
         worker_ref = self.worker
 
         def task():
@@ -4551,7 +4551,7 @@ class ToyotaStudioApp(tk.Tk):
 
                 with open_studio_enhanced_session(worker_ref, target="emps") as (drv, ch, emps_addr, proto_id):
                     if ch:
-                        self._log_setup(f"[SCAN] Probing EMPS 0x{emps_addr:02X} (0x0A00–0x0D0F)...")
+                        self._log_setup(f"[SCAN] Probing EPS 0x{emps_addr:02X} (0x0A00–0x0D0F)...")
                         for hi in (0x0A, 0x0B, 0x0C, 0x0D):
                             for lo in range(0x00, 0x10):
                                 if not worker_ref.running:
@@ -4562,12 +4562,12 @@ class ToyotaStudioApp(tk.Tk):
                                     hex_str = " ".join(f"{b:02X}" for b in raw[:8])
                                     known = MODE22_DIDS.get((0x40, hi, lo))
                                     lbl = known[0] if known else "UNKNOWN"
-                                    self._log_setup(f"  [FOUND] EMPS DID 0x{hi:02X}{lo:02X} ({lbl}) -> [{hex_str}]")
+                                    self._log_setup(f"  [FOUND] EPS DID 0x{hi:02X}{lo:02X} ({lbl}) -> [{hex_str}]")
                                 time.sleep(0.02)
                     else:
-                        self._log_setup("[SCAN] EMPS session unavailable for Mode 22.")
+                        self._log_setup("[SCAN] EPS session unavailable for Mode 22.")
 
-                self._log_setup(f"[SCAN] Mode 22 finished: {efi_found} EFI + {emps_found} EMPS DIDs found.")
+                self._log_setup(f"[SCAN] Mode 22 finished: {efi_found} EFI + {emps_found} EPS DIDs found.")
             except Exception as e:
                 self._log_setup(f"[SCAN] Mode 22 error: {e}")
             finally:
