@@ -763,6 +763,37 @@ class StudioLogFixRegressionTests(unittest.TestCase):
         self.assertEqual(fake.cfg_params.get(ta.CFG_DATA_RATE), 9600)
         self.assertEqual(fake.cfg_params.get(ta.CFG_P3_MIN), 110)
 
+    def test_app_prefs_persist_always_log_and_always_debug(self):
+        import toyota_i18n
+
+        with tempfile.TemporaryDirectory() as tmp:
+            prof = os.path.join(tmp, "vehicle_profile.json")
+            with mock.patch.object(toyota_i18n, "_candidate_profile_paths", return_value=[prof]):
+                self.assertFalse(toyota_i18n.get_app_pref("always_log_when_connected", False))
+                self.assertFalse(toyota_i18n.get_app_pref("always_debug", False))
+
+                toyota_i18n.set_app_pref("always_log_when_connected", True)
+                toyota_i18n.set_app_pref("always_debug", True)
+
+                self.assertTrue(toyota_i18n.get_app_pref("always_log_when_connected", False))
+                self.assertTrue(toyota_i18n.get_app_pref("always_debug", False))
+
+                toyota_i18n.set_app_pref("always_debug", False)
+                self.assertTrue(toyota_i18n.get_app_pref("always_log_when_connected", False))
+                self.assertFalse(toyota_i18n.get_app_pref("always_debug", True))
+
+    def test_i18n_contains_new_ui_keys(self):
+        import toyota_i18n
+
+        for lang in ("en", "el"):
+            d = toyota_i18n.TRANSLATIONS[lang]
+            self.assertEqual(d["gps_lbl_token"], "API Key:")
+            self.assertEqual(d["gps_dlg_token_lbl"], "API Key:")
+            self.assertEqual(d["cable_conn_ok"], "🟢 Connected")
+            self.assertEqual(d["cable_conn_no"], "🔴 Not connected")
+            self.assertEqual(d["chk_always_log"], "Always log when connected")
+            self.assertEqual(d["scan_chk_always_debug"], "Always debug")
+
 
 if __name__ == "__main__":
     unittest.main()

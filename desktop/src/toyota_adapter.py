@@ -276,6 +276,24 @@ def _detect_ftdi_serial_port() -> str:
     return "Not detected"
 
 
+def is_xhorse_cable_connected() -> bool:
+    """Return True if an FTDI/VCP USB serial port (Xhorse Mini VCI) is currently present."""
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DEVICEMAP\SERIALCOMM") as key:
+            i = 0
+            while True:
+                try:
+                    dev_name, _port_name, _ = winreg.EnumValue(key, i)
+                    i += 1
+                    if "VCP" in str(dev_name).upper() or "FTDI" in str(dev_name).upper():
+                        return True
+                except OSError:
+                    break
+    except OSError:
+        pass
+    return False
+
+
 J2534_PROTOCOL_MATRIX = [
     (3,   "ISO 9141-2 (K-Line)",      10400,  "10.4 kbps", "kline"),
     (4,   "ISO 14230 (KWP2000)",      10400,  "10.4 kbps", "kwp"),

@@ -67,7 +67,7 @@ def get_data_subdir(sub: str) -> str:
     return os.path.join(get_base_dir(), sub)
 
 # Internal suite modules
-from toyota_i18n import t, get_language, set_language
+from toyota_i18n import t, get_language, set_language, get_app_pref, set_app_pref
 from toyota_logger import (
     find_mvci_dll, load_j2534_dll, query_pid, SmartVoltageReader,
     ISO9141, PASS_FILTER, FIVE_BAUD_INIT, CLEAR_RX_BUFFER, PASSTHRU_MSG, SBYTE_ARRAY,
@@ -88,7 +88,7 @@ import toyota_gps_api
 import toyota_catalog
 from toyota_vehicles import get_vehicle_registry, get_profile_fuel_specs
 from toyota_adapter import (
-    get_adapter, check_xhorse_driver,
+    get_adapter, check_xhorse_driver, is_xhorse_cable_connected,
     check_panda_driver, install_panda_driver,
     scan_xhorse_cable, load_cable_info,
     ADAPTER_XHORSE, ADAPTER_PANDA, ADAPTER_LABELS,
@@ -1488,6 +1488,16 @@ class ToyotaStudioApp(tk.Tk):
         # No keyboard focus: a stray Space/Enter must never flip the polling mode
         self.chk_fast = chk_fast
 
+        self.always_log_var = tk.BooleanVar(value=bool(get_app_pref("always_log_when_connected", False)))
+        self.chk_always_log = self.bind_i18n(tk.Checkbutton(
+            bar, text=t("chk_always_log"), variable=self.always_log_var,
+            command=self.on_toggle_always_log,
+            bg="#131e32", fg="#cbd5e1", selectcolor="#0d1527",
+            activebackground="#131e32", activeforeground="#34d399",
+            font=("Segoe UI", 9), takefocus=0
+        ), "chk_always_log")
+        self.chk_always_log.pack(side=tk.LEFT, padx=(6, 2))
+
         self.btn_log = self.bind_i18n(tk.Button(bar, text=t("btn_log_start"), font=("Segoe UI", 9, "bold"),
                                  bg="#0284c7", fg="#ffffff", padx=12, pady=4, relief="flat",
                                  cursor="hand2", command=self.toggle_logging), "btn_log_start")
@@ -2130,6 +2140,13 @@ class ToyotaStudioApp(tk.Tk):
                                   padx=6, pady=0, relief="flat", cursor="hand2", command=self.on_show_adapter_info)
         btn_adap_info.pack(side=tk.LEFT, padx=(8, 0))
         self.apply_hover(btn_adap_info, "#1e293b", "#334155")
+        btn_adap_refresh = self.bind_i18n(tk.Button(
+            adap_hdr, text=t("adap_refresh_btn"), font=("Segoe UI", 8, "bold"),
+            fg="#cbd5e1", bg="#1e293b", activebackground="#334155", activeforeground="#ffffff",
+            padx=8, pady=2, relief="flat", cursor="hand2", command=self.refresh_driver_status
+        ), "adap_refresh_btn")
+        btn_adap_refresh.pack(side=tk.RIGHT)
+        self.apply_hover(btn_adap_refresh, "#1e293b", "#334155")
         self.bind_i18n(tk.Label(f_adap, text=t("adap_desc"),
                  font=("Segoe UI", 9), fg="#94a3b8", bg="#131e32"), "adap_desc").pack(anchor="w", pady=(2, 6))
 
@@ -2138,13 +2155,20 @@ class ToyotaStudioApp(tk.Tk):
 
         # Xhorse Status & Installer
         xh_ok, xh_path, xh_msg = check_xhorse_driver()
+        xh_conn = is_xhorse_cable_connected()
         f_xh = tk.Frame(adap_box, bg="#0d1527", padx=12, pady=8, highlightthickness=1, highlightbackground="#1e293b")
         f_xh.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 6))
 
         self.bind_i18n(tk.Label(f_xh, text=t("xh_title"), font=("Segoe UI", 9, "bold"), fg="#38bdf8", bg="#0d1527"), "xh_title").pack(anchor="w")
-        self.lbl_xh_status = tk.Label(f_xh, text=t("xh_ok") if xh_ok else t("xh_missing"), font=("Segoe UI", 8),
+        xh_stat_row = tk.Frame(f_xh, bg="#0d1527")
+        xh_stat_row.pack(anchor="w", pady=(2, 4))
+        self.lbl_xh_status = tk.Label(xh_stat_row, text=t("xh_ok") if xh_ok else t("xh_missing"), font=("Segoe UI", 8),
                                       fg="#34d399" if xh_ok else "#f87171", bg="#0d1527")
-        self.lbl_xh_status.pack(anchor="w", pady=(2, 4))
+        self.lbl_xh_status.pack(side=tk.LEFT)
+        tk.Label(xh_stat_row, text="  |  ", font=("Segoe UI", 8), fg="#334155", bg="#0d1527").pack(side=tk.LEFT)
+        self.lbl_xh_conn = tk.Label(xh_stat_row, text=t("cable_conn_ok") if xh_conn else t("cable_conn_no"),
+                                    font=("Segoe UI", 8, "bold"), fg="#34d399" if xh_conn else "#f87171", bg="#0d1527")
+        self.lbl_xh_conn.pack(side=tk.LEFT)
         xh_btn_row = tk.Frame(f_xh, bg="#0d1527")
         xh_btn_row.pack(anchor="w")
         btn_inst_xh = self.bind_i18n(tk.Button(xh_btn_row, text=t("xh_btn"), font=("Segoe UI", 8, "bold"),
@@ -2165,9 +2189,15 @@ class ToyotaStudioApp(tk.Tk):
         f_pd.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True, padx=(6, 0))
 
         self.bind_i18n(tk.Label(f_pd, text=t("pd_title"), font=("Segoe UI", 9, "bold"), fg="#10b981", bg="#0d1527"), "pd_title").pack(anchor="w")
-        self.lbl_pd_status = tk.Label(f_pd, text=t("pd_ok") if pd_ok else (t("pd_pkg") if pd_pkg else t("pd_missing")),
+        pd_stat_row = tk.Frame(f_pd, bg="#0d1527")
+        pd_stat_row.pack(anchor="w", pady=(2, 4))
+        self.lbl_pd_status = tk.Label(pd_stat_row, text=t("pd_ok") if pd_ok else (t("pd_pkg") if pd_pkg else t("pd_missing")),
                                       font=("Segoe UI", 8), fg="#34d399" if pd_ok else "#fbbf24", bg="#0d1527")
-        self.lbl_pd_status.pack(anchor="w", pady=(2, 4))
+        self.lbl_pd_status.pack(side=tk.LEFT)
+        tk.Label(pd_stat_row, text="  |  ", font=("Segoe UI", 8), fg="#334155", bg="#0d1527").pack(side=tk.LEFT)
+        self.lbl_pd_conn = tk.Label(pd_stat_row, text=t("cable_conn_ok") if pd_dev else t("cable_conn_no"),
+                                    font=("Segoe UI", 8, "bold"), fg="#34d399" if pd_dev else "#f87171", bg="#0d1527")
+        self.lbl_pd_conn.pack(side=tk.LEFT)
         btn_inst_pd = self.bind_i18n(tk.Button(f_pd, text=t("pd_btn"), font=("Segoe UI", 8, "bold"),
                                 bg="#059669", fg="#ffffff", padx=8, pady=3, relief="flat", cursor="hand2",
                                 command=self.on_install_panda_driver_click), "pd_btn")
@@ -2245,7 +2275,7 @@ class ToyotaStudioApp(tk.Tk):
         self.bind_i18n(tk.Label(g_grid, text=t("gps_lbl_token"), font=("Segoe UI", 9, "bold"), fg="#fbbf24", bg="#131e32"), "gps_lbl_token").grid(row=2, column=0, sticky="w", pady=3)
         self.ent_gps_token = tk.Entry(g_grid, font=("Segoe UI", 9), bg="#090d16", fg="#fbbf24", relief="flat", width=48, insertbackground="#fbbf24")
         self.ent_gps_token.grid(row=2, column=1, columnspan=3, sticky="we", padx=8, pady=3)
-        self.ent_gps_token.insert(0, gps_cfg.get("api_token", ""))
+        self._set_gps_token_display(gps_cfg.get("api_token", ""))
 
         btn_gps_box = tk.Frame(f_gps_api, bg="#131e32")
         btn_gps_box.pack(anchor="w", pady=(4, 0))
@@ -2320,7 +2350,8 @@ class ToyotaStudioApp(tk.Tk):
         self.btn_open_app_log.pack(side=tk.LEFT, padx=(0, 8))
         self.apply_hover(self.btn_open_app_log, "#334155", "#475569")
 
-        self._gui_debug_var = tk.BooleanVar(value=False)
+        always_dbg = bool(get_app_pref("always_debug", False))
+        self._gui_debug_var = tk.BooleanVar(value=always_dbg)
         chk_debug = self.bind_i18n(tk.Checkbutton(
             b_scan_box2, text=t("scan_chk_debug"), variable=self._gui_debug_var,
             command=self.on_toggle_debug_log,
@@ -2330,13 +2361,24 @@ class ToyotaStudioApp(tk.Tk):
         ), "scan_chk_debug")
         chk_debug.pack(side=tk.LEFT)
 
+        self._gui_always_debug_var = tk.BooleanVar(value=always_dbg)
+        chk_always_debug = self.bind_i18n(tk.Checkbutton(
+            b_scan_box2, text=t("scan_chk_always_debug"), variable=self._gui_always_debug_var,
+            command=self.on_toggle_always_debug,
+            bg="#131e32", fg="#94a3b8", selectcolor="#090d16",
+            activebackground="#131e32", activeforeground="#34d399",
+            font=("Segoe UI", 9, "bold"), cursor="hand2"
+        ), "scan_chk_always_debug")
+        chk_always_debug.pack(side=tk.LEFT, padx=(10, 0))
+
         self.txt_setup_log = tk.Text(f_scan, bg="#090d16", fg="#94a3b8", font=("Consolas", 9), wrap=tk.WORD,
                                      padx=8, pady=6, relief="flat", height=10)
         self.txt_setup_log.pack(fill=tk.BOTH, expand=True)
         self.txt_setup_log.insert(tk.END, t("scan_init_log"))
 
         if self._gui_log_handler is None:
-            self._gui_log_handler = GuiCallbackHandler(self._log_setup, level=logging.INFO)
+            init_lvl = logging.DEBUG if always_dbg else logging.INFO
+            self._gui_log_handler = GuiCallbackHandler(self._log_setup, level=init_lvl)
             logging.getLogger(LOG_NAME).addHandler(self._gui_log_handler)
 
         # Mouse-wheel scrolling for the whole settings tab
@@ -2406,6 +2448,8 @@ class ToyotaStudioApp(tk.Tk):
             self.worker.stop()
             self.worker = None
         self._sync_logging_controls()
+        if hasattr(self, "lbl_log_state"):
+            self.lbl_log_state.configure(text=t("log_idle"), fg="#94a3b8")
         self._reset_optional_kpis()
         self._reset_e12_active_tests_ui()
         self.update_connection_ui("DISCONNECTED")
@@ -2500,10 +2544,12 @@ class ToyotaStudioApp(tk.Tk):
             self.lbl_status_pill.configure(text=t("status_disconnected"), fg="#f87171", bg="#331010")
             self.btn_connect.configure(state=tk.NORMAL)
             self.btn_disconnect.configure(state=tk.DISABLED)
+            self._update_adapter_status_ui()
         else:
             self.lbl_status_pill.configure(text=t("status_hardware"), fg="#34d399", bg="#064e3b")
             self.btn_connect.configure(state=tk.DISABLED)
             self.btn_disconnect.configure(state=tk.NORMAL)
+            self._update_adapter_status_ui()
 
     def toggle_fast_mode(self):
         fast = bool(self.fast_var.get())
@@ -2588,6 +2634,32 @@ class ToyotaStudioApp(tk.Tk):
         dlg.grab_set()
         dlg.focus_set()
 
+    def _start_logging_session(self):
+        """Start CSV logging for the active worker and update UI controls."""
+        if not self.worker or not self.worker.is_alive() or self.worker.is_logging:
+            return
+        prefix = "FAST" if self.fast_var.get() else "FULL"
+        ts_str = datetime.now().strftime("%Y%m%d_%H%M%S")
+        out_dir = get_data_subdir("logs")
+        os.makedirs(out_dir, exist_ok=True)
+        v_slug = self.get_vehicle_slug()
+        fname = os.path.join(out_dir, f"{v_slug}_{prefix}_{ts_str}.csv")
+        self.worker.start_logging(fname)
+        self.active_log_name = fname
+        log.info("Logging started: %s (mode=%s)", os.path.basename(fname), prefix)
+        self._sync_logging_controls()
+        self.lbl_log_state.configure(text=t("log_active", name=os.path.basename(fname)), fg="#34d399")
+
+    def on_toggle_always_log(self):
+        """Persist 'always log when connected' preference and start immediately if already online."""
+        always_log = bool(getattr(self, "always_log_var", None) and self.always_log_var.get())
+        set_app_pref("always_log_when_connected", always_log)
+        log.info("Always log when connected set to %s", always_log)
+        if (always_log and self.worker and self.worker.is_alive()
+                and not self.worker.is_logging
+                and getattr(self, "connection_state", None) in ("CONNECTED", "HARDWARE")):
+            self._start_logging_session()
+
     def toggle_logging(self):
         if not self.worker or not self.worker.is_alive():
             messagebox.showwarning("Warning" if get_language() == "en" else "Προειδοποίηση",
@@ -2598,17 +2670,7 @@ class ToyotaStudioApp(tk.Tk):
             if getattr(self, "connection_state", None) in (None, "", "CONNECTING", "PROBING", "DISCONNECTED"):
                 messagebox.showinfo("Info" if get_language() == "en" else "Πληροφορία", t("log_need_connection"))
                 return
-            prefix = "FAST" if self.fast_var.get() else "FULL"
-            ts_str = datetime.now().strftime("%Y%m%d_%H%M%S")
-            out_dir = get_data_subdir("logs")
-            os.makedirs(out_dir, exist_ok=True)
-            v_slug = self.get_vehicle_slug()
-            fname = os.path.join(out_dir, f"{v_slug}_{prefix}_{ts_str}.csv")
-            self.worker.start_logging(fname)
-            self.active_log_name = fname
-            log.info("Logging started: %s (mode=%s)", os.path.basename(fname), prefix)
-            self._sync_logging_controls()
-            self.lbl_log_state.configure(text=t("log_active", name=os.path.basename(fname)), fg="#34d399")
+            self._start_logging_session()
         else:
             self.worker.stop_logging()
             log.info("Logging stopped: %s", os.path.basename(getattr(self, "active_log_name", "") or ""))
@@ -2644,6 +2706,9 @@ class ToyotaStudioApp(tk.Tk):
                 else:
                     hint = t("status_probe_hint") if (mode == "HARDWARE" and getattr(self, "_probe_hint_pending", False)) else ""
                     self.lbl_status_msg.configure(text=t("status_connected", mode=mode) + hint)
+                    if (mode in ("CONNECTED", "HARDWARE")
+                            and getattr(self, "always_log_var", None) and self.always_log_var.get()):
+                        self._start_logging_session()
             elif "capabilities" in msg:
                 caps = msg["capabilities"]
                 self._probe_hint_pending = False
@@ -3818,6 +3883,23 @@ class ToyotaStudioApp(tk.Tk):
     # ─────────────────────────────────────────────────────────────────────────
     # SETUP & ADVANCED LOGIC
     # ─────────────────────────────────────────────────────────────────────────
+    def _set_gps_token_display(self, raw_key: str):
+        """Cache raw API key and display its middle-masked form in Settings."""
+        self._gps_raw_token = (raw_key or "").strip()
+        self._gps_masked_token = toyota_gps_api.mask_api_key(self._gps_raw_token)
+        if hasattr(self, "ent_gps_token"):
+            self.ent_gps_token.delete(0, tk.END)
+            self.ent_gps_token.insert(0, self._gps_masked_token)
+
+    def _resolve_gps_token_entry(self) -> str:
+        """Return actual API key, preserving hidden chars if masked text is unchanged."""
+        val = self.ent_gps_token.get().strip() if hasattr(self, "ent_gps_token") else ""
+        raw_key = getattr(self, "_gps_raw_token", "")
+        masked_key = getattr(self, "_gps_masked_token", "")
+        if raw_key and val == masked_key:
+            return raw_key
+        return val
+
     def on_save_gps_api_config(self, silent: bool = False):
         val_imei_or_name = self.ent_gps_imei.get().strip()
         is_imei = val_imei_or_name.isdigit() and len(val_imei_or_name) >= 10
@@ -3826,16 +3908,18 @@ class ToyotaStudioApp(tk.Tk):
         if hasattr(self, "ent_gps_url"):
             self.ent_gps_url.delete(0, tk.END)
             self.ent_gps_url.insert(0, base_url)
+        api_key = self._resolve_gps_token_entry()
         cfg = {
             "base_url": base_url,
             "username": self.ent_gps_user.get().strip(),
             "password": self.ent_gps_pass.get(),
-            "api_token": self.ent_gps_token.get().strip(),
+            "api_token": api_key,
             "imei": val_imei_or_name if is_imei else "",
             "object_name": "" if is_imei else val_imei_or_name
         }
         # Credentials go to .env; non-secret prefs go to JSON config
         toyota_gps_api.save_gps_config(cfg)
+        self._set_gps_token_display(api_key)
         if not silent:
             messagebox.showinfo(
                 "GPS Platform API",
@@ -3858,8 +3942,7 @@ class ToyotaStudioApp(tk.Tk):
             self.ent_gps_user.insert(0, cfg.get("username", ""))
             self.ent_gps_pass.delete(0, tk.END)
             self.ent_gps_pass.insert(0, cfg.get("password", ""))
-            self.ent_gps_token.delete(0, tk.END)
-            self.ent_gps_token.insert(0, cfg.get("api_token", ""))
+            self._set_gps_token_display(cfg.get("api_token", ""))
             imei_val = cfg.get("imei") or cfg.get("object_name", "")
             self.ent_gps_imei.delete(0, tk.END)
             self.ent_gps_imei.insert(0, imei_val)
@@ -4293,16 +4376,34 @@ class ToyotaStudioApp(tk.Tk):
                 self.after(0, done)
             threading.Thread(target=worker, daemon=True).start()
 
-    def refresh_driver_status(self):
+    def _update_adapter_status_ui(self):
+        """Refresh driver and physical cable Connected/Not connected badges."""
+        active_conn = (
+            bool(self.worker and self.worker.is_alive())
+            and getattr(self, "connection_state", None) not in (None, "", "DISCONNECTED", "CONNECTING")
+        )
+        sel_type = getattr(self, "selected_adapter_type", None)
+
         xh_ok, xh_path, xh_msg = check_xhorse_driver()
+        xh_conn = is_xhorse_cable_connected() or (active_conn and sel_type == ADAPTER_XHORSE)
         if hasattr(self, "lbl_xh_status"):
             self.lbl_xh_status.configure(text=t("xh_ok") if xh_ok else t("xh_missing"),
                                          fg="#34d399" if xh_ok else "#f87171")
+        if hasattr(self, "lbl_xh_conn"):
+            self.lbl_xh_conn.configure(text=t("cable_conn_ok") if xh_conn else t("cable_conn_no"),
+                                       fg="#34d399" if xh_conn else "#f87171")
 
         pd_ok, pd_pkg, pd_dev, pd_msg = check_panda_driver()
+        pd_conn = bool(pd_dev) or (active_conn and sel_type == ADAPTER_PANDA)
         if hasattr(self, "lbl_pd_status"):
             self.lbl_pd_status.configure(text=t("pd_ok") if pd_ok else (t("pd_pkg") if pd_pkg else t("pd_missing")),
                                          fg="#34d399" if pd_ok else "#fbbf24")
+        if hasattr(self, "lbl_pd_conn"):
+            self.lbl_pd_conn.configure(text=t("cable_conn_ok") if pd_conn else t("cable_conn_no"),
+                                       fg="#34d399" if pd_conn else "#f87171")
+
+    def refresh_driver_status(self):
+        self._update_adapter_status_ui()
 
         cat_avail = toyota_catalog.is_catalog_available()
         cat_file = toyota_catalog.find_catalog_db()
@@ -4379,6 +4480,17 @@ class ToyotaStudioApp(tk.Tk):
         is_dbg = bool(getattr(self, "_gui_debug_var", None) and self._gui_debug_var.get())
         handler.setLevel(logging.DEBUG if is_dbg else logging.INFO)
         log.info("Settings console log level set to %s", "DEBUG" if is_dbg else "INFO")
+
+    def on_toggle_always_debug(self):
+        """Persist startup DEBUG preference and apply it immediately."""
+        always_dbg = bool(getattr(self, "_gui_always_debug_var", None) and self._gui_always_debug_var.get())
+        set_app_pref("always_debug", always_dbg)
+        if hasattr(self, "_gui_debug_var"):
+            self._gui_debug_var.set(always_dbg)
+        handler = getattr(self, "_gui_log_handler", None)
+        if handler is not None:
+            handler.setLevel(logging.DEBUG if always_dbg else logging.INFO)
+        log.info("Always debug preference set to %s", always_dbg)
 
     def on_reprobe_ecu(self):
         """Re-run KWP2000 / Mode 21 / Mode 30 probe and update the active vehicle/VIN profile."""
@@ -4764,17 +4876,19 @@ class GpsLoginDialog(tk.Toplevel):
                        selectcolor=self.BG_INPUT, activebackground=self.BG_CARD,
                        font=("Segoe UI", 8)).pack(anchor="w", pady=(2, 8))
 
-        # Row 1: API Token
+        # Row 1: API Key
         card2 = tk.Frame(body, bg=self.BG_CARD, padx=16, pady=12,
                          highlightbackground=self.BORDER, highlightthickness=1)
         card2.pack(fill=tk.X, pady=(0, 10))
-        self._lbl(card2, "API Token:", fg=self.FG_WARN).pack(anchor="w")
+        self._lbl(card2, t("gps_dlg_token_lbl"), fg=self.FG_WARN).pack(anchor="w")
         tk.Label(card2, text=t("gps_dlg_token_hint"),
                  font=("Segoe UI", 8), fg=self.FG_MUTED, bg=self.BG_CARD).pack(anchor="w")
         self.ent_token = self._entry(card2, width=52)
         self.ent_token.configure(fg=self.FG_WARN, insertbackground=self.FG_WARN)
         self.ent_token.pack(fill=tk.X, pady=(6, 0))
-        self.ent_token.insert(0, self._prefill.get("api_token", ""))
+        self._raw_token = (self._prefill.get("api_token", "") or "").strip()
+        self._masked_token = toyota_gps_api.mask_api_key(self._raw_token)
+        self.ent_token.insert(0, self._masked_token)
 
         # Row 2: IMEI / Vehicle name
         card3 = tk.Frame(body, bg=self.BG_CARD, padx=16, pady=10,
@@ -4819,7 +4933,10 @@ class GpsLoginDialog(tk.Toplevel):
         raw_url   = self.ent_url.get().strip()
         username  = self.ent_user.get().strip()
         password  = self.ent_pass.get()
-        api_token = self.ent_token.get().strip()
+        entered_tok = self.ent_token.get().strip()
+        raw_tok = getattr(self, "_raw_token", "")
+        masked_tok = getattr(self, "_masked_token", "")
+        api_token = raw_tok if (raw_tok and entered_tok == masked_tok) else entered_tok
         imei_raw  = self.ent_imei.get().strip()
 
         if not raw_url or (not username and not api_token):

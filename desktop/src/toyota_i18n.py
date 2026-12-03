@@ -44,35 +44,28 @@ def _candidate_profile_paths():
     return unique
 
 
-def get_language() -> str:
-    """Load the saved UI language ('en' or 'el'). Defaults to 'en'."""
-    global _current_lang
-    if _current_lang in SUPPORTED_LANGUAGES:
-        return _current_lang
-
+def _load_profile_prefs() -> dict:
+    """Load persisted UI preferences from the first readable vehicle_profile.json."""
     for path in _candidate_profile_paths():
         if os.path.exists(path):
             try:
                 with open(path, "r", encoding="utf-8") as f:
                     data = json.load(f)
-                lang = data.get("language", DEFAULT_LANGUAGE)
-                if lang in SUPPORTED_LANGUAGES:
-                    _current_lang = lang
-                    return lang
+                if isinstance(data, dict):
+                    return data
             except Exception:
                 pass
-
-    _current_lang = DEFAULT_LANGUAGE
-    return _current_lang
+    return {}
 
 
-def set_language(lang: str) -> str:
-    """Persist the selected language ('en' or 'el') and update cache."""
-    global _current_lang
-    if lang not in SUPPORTED_LANGUAGES:
-        lang = DEFAULT_LANGUAGE
-    _current_lang = lang
+def get_app_pref(key: str, default=None):
+    """Read a persisted application preference from vehicle_profile.json."""
+    data = _load_profile_prefs()
+    return data.get(key, default)
 
+
+def set_app_pref(key: str, value) -> None:
+    """Persist an application preference in vehicle_profile.json across candidate paths."""
     candidates = _candidate_profile_paths()
     wrote_any = False
     for path in candidates:
@@ -84,7 +77,7 @@ def set_language(lang: str) -> str:
                     data = {}
             except Exception:
                 data = {}
-            data["language"] = lang
+            data[key] = value
             try:
                 os.makedirs(os.path.dirname(path), exist_ok=True)
                 with open(path, "w", encoding="utf-8") as f:
@@ -98,10 +91,33 @@ def set_language(lang: str) -> str:
         try:
             os.makedirs(os.path.dirname(target), exist_ok=True)
             with open(target, "w", encoding="utf-8") as f:
-                json.dump({"vehicle_name": "Toyota VVT-i", "language": lang}, f, indent=2, ensure_ascii=False)
+                json.dump({"vehicle_name": "Toyota VVT-i", key: value}, f, indent=2, ensure_ascii=False)
         except Exception:
             pass
 
+
+def get_language() -> str:
+    """Load the saved UI language ('en' or 'el'). Defaults to 'en'."""
+    global _current_lang
+    if _current_lang in SUPPORTED_LANGUAGES:
+        return _current_lang
+
+    lang = get_app_pref("language", DEFAULT_LANGUAGE)
+    if lang in SUPPORTED_LANGUAGES:
+        _current_lang = lang
+        return lang
+
+    _current_lang = DEFAULT_LANGUAGE
+    return _current_lang
+
+
+def set_language(lang: str) -> str:
+    """Persist the selected language ('en' or 'el') and update cache."""
+    global _current_lang
+    if lang not in SUPPORTED_LANGUAGES:
+        lang = DEFAULT_LANGUAGE
+    _current_lang = lang
+    set_app_pref("language", lang)
     return lang
 
 
@@ -146,6 +162,7 @@ TRANSLATIONS = {
 
         # Tab 1: Telemetry
         "chk_fast": "⚡ FAST MODE (6 PIDs, ~1.2 Hz)",
+        "chk_always_log": "Always log when connected",
         "btn_log_start": "▶️ Start CSV Logging",
         "btn_log_stop": "⏹️ Stop Logging",
         "log_idle": "Logging: Inactive",
@@ -379,6 +396,9 @@ TRANSLATIONS = {
         ),
         "adap_toggle_title": "Cable Selection",
         "adap_toggle_msg": "Preferred cable set to: {label}",
+        "adap_refresh_btn": "🔄 Refresh",
+        "cable_conn_ok": "🟢 Connected",
+        "cable_conn_no": "🔴 Not connected",
         "xh_title": "1. OBD",
         "xh_ok": "🟢 Installed",
         "xh_missing": "🔴 Not found",
@@ -430,7 +450,7 @@ TRANSLATIONS = {
         "gps_lbl_user": "Username:",
         "gps_lbl_pass": "Password:",
         "gps_lbl_imei": "IMEI / Vehicle:",
-        "gps_lbl_token": "API Token:",
+        "gps_lbl_token": "API Key:",
         "gps_btn_save": "💾 Save API Settings",
         "gps_btn_creds": "🔑 Change Credentials...",
         "gps_btn_test": "🔌 Test Connection & Find IMEI",
@@ -443,6 +463,7 @@ TRANSLATIONS = {
         "scan_btn_reprobe": "🔄 Re-Probe ECU",
         "scan_btn_open_log": "📄 Open App Log",
         "scan_chk_debug": "DEBUG",
+        "scan_chk_always_debug": "Always debug",
         "scan_log_missing": "App log file has not been created yet ({path}).",
         "scan_init_log": "[SETUP] Ready for advanced diagnostic scans.\n",
 
@@ -452,13 +473,14 @@ TRANSLATIONS = {
         "gps_dlg_sub": "Enter your GPS platform API URL and account credentials.\nSaved locally in .env (never in JSON config).",
         "gps_dlg_url_lbl": "API URL:",
         "gps_dlg_show_pass": "Show password",
+        "gps_dlg_token_lbl": "API Key:",
         "gps_dlg_token_hint": "(Optional — used if username/password are not provided)",
         "gps_dlg_imei_lbl": "IMEI / Vehicle Name:",
         "gps_dlg_ok": "  ✅ Connect & Save  ",
         "gps_dlg_cancel": "  Cancel  ",
         "gps_dlg_footer": "Credentials are stored ONLY in .env — never in JSON config.",
         "gps_dlg_warn_t": "Incomplete Credentials",
-        "gps_dlg_warn_m": "Please enter an API URL and at least Username/Password or API Token.",
+        "gps_dlg_warn_m": "Please enter an API URL and at least Username/Password or API Key.",
         "gps_creds_updated": "GPS credentials updated successfully (.env).",
 
         # GPS Download Dialog
@@ -555,6 +577,7 @@ TRANSLATIONS = {
 
         # Tab 1: Telemetry
         "chk_fast": "⚡ FAST MODE (6 PIDs, ~1,2 Hz)",
+        "chk_always_log": "Always log when connected",
         "btn_log_start": "▶️ Έναρξη Καταγραφής CSV",
         "btn_log_stop": "⏹️ Διακοπή Καταγραφής",
         "log_idle": "Καταγραφή: Ανενεργή",
@@ -788,6 +811,9 @@ TRANSLATIONS = {
         ),
         "adap_toggle_title": "Επιλογή Καλωδίου",
         "adap_toggle_msg": "Ορίστηκε ως προτιμώμενο καλώδιο: {label}",
+        "adap_refresh_btn": "🔄 Ανανέωση",
+        "cable_conn_ok": "🟢 Connected",
+        "cable_conn_no": "🔴 Not connected",
         "xh_title": "1. OBD",
         "xh_ok": "🟢 Εγκατεστημένο",
         "xh_missing": "🔴 Δεν βρέθηκε",
@@ -839,7 +865,7 @@ TRANSLATIONS = {
         "gps_lbl_user": "Username:",
         "gps_lbl_pass": "Password:",
         "gps_lbl_imei": "IMEI / Όχημα:",
-        "gps_lbl_token": "API Token:",
+        "gps_lbl_token": "API Key:",
         "gps_btn_save": "💾 Αποθήκευση API Στοιχείων",
         "gps_btn_creds": "🔑 Αλλαγή Credentials...",
         "gps_btn_test": "🔌 Δοκιμή Σύνδεσης & Εύρεση IMEI",
@@ -852,6 +878,7 @@ TRANSLATIONS = {
         "scan_btn_reprobe": "🔄 Επανέλεγχος ECU (Re-Probe)",
         "scan_btn_open_log": "📄 Άνοιγμα App Log",
         "scan_chk_debug": "DEBUG",
+        "scan_chk_always_debug": "Always debug",
         "scan_log_missing": "Το αρχείο app log δεν έχει δημιουργηθεί ακόμα ({path}).",
         "scan_init_log": "[SETUP] Έτοιμο για προηγμένους διαγνωστικούς ελέγχους.\n",
 
@@ -861,13 +888,14 @@ TRANSLATIONS = {
         "gps_dlg_sub": "Συμπληρώστε το API URL και τα στοιχεία σύνδεσης της πλατφόρμας GPS.\nΑποθηκεύονται τοπικά στο αρχείο .env (όχι στο JSON config).",
         "gps_dlg_url_lbl": "API URL:",
         "gps_dlg_show_pass": "Εμφάνιση κωδικού",
+        "gps_dlg_token_lbl": "API Key:",
         "gps_dlg_token_hint": "(Προαιρετικό — χρησιμοποιείται αν δεν δοθεί username/password)",
         "gps_dlg_imei_lbl": "IMEI / Όνομα Οχήματος:",
         "gps_dlg_ok": "  ✅ Σύνδεση & Αποθήκευση  ",
         "gps_dlg_cancel": "  Ακύρωση  ",
         "gps_dlg_footer": "Τα στοιχεία αποθηκεύονται ΜΟΝΟ στο .env — ποτέ στο JSON config.",
         "gps_dlg_warn_t": "Ελλιπή Στοιχεία",
-        "gps_dlg_warn_m": "Συμπληρώστε API URL και τουλάχιστον Username/Password ή API Token.",
+        "gps_dlg_warn_m": "Συμπληρώστε API URL και τουλάχιστον Username/Password ή API Key.",
         "gps_creds_updated": "Τα GPS credentials ενημερώθηκαν επιτυχώς (.env).",
 
         # GPS Download Dialog

@@ -292,6 +292,18 @@ def normalize_base_url(base_url: str, default: str = "https://gprs.gr") -> str:
     return url
 
 
+def mask_api_key(key: str) -> str:
+    """Mask the middle characters of an API key with asterisks for UI display."""
+    k = (key or "").strip()
+    if not k:
+        return ""
+    if len(k) <= 4:
+        return "*" * len(k)
+    if len(k) <= 8:
+        return k[:2] + "*" * (len(k) - 4) + k[-2:]
+    return k[:4] + "*" * (len(k) - 8) + k[-4:]
+
+
 class GprsGrClient:
     def __init__(self, base_url="https://gprs.gr", username="", password="", api_token=""):
         self.base_url = normalize_base_url(base_url)

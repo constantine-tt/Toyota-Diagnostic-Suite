@@ -2,13 +2,14 @@
 
 import ctypes
 import unittest
+from unittest import mock
 
 from fake_j2534 import FakeJ2534
 
 from toyota_adapter import (
     ADAPTER_LABELS, ADAPTER_PANDA, ADAPTER_XHORSE,
     ISO15765, ISO9141, START_OF_MESSAGE, TX_INDICATION, TX_MSG_TYPE,
-    J2534Adapter, adapter_type_from_label,
+    J2534Adapter, adapter_type_from_label, is_xhorse_cable_connected,
 )
 
 ID_7E8 = [0x00, 0x00, 0x07, 0xE8]
@@ -126,6 +127,30 @@ class AdapterLabelTests(unittest.TestCase):
         self.assertEqual(adapter_type_from_label("OBD/CAN"), ADAPTER_PANDA)
         self.assertEqual(adapter_type_from_label("Comma Panda"), ADAPTER_PANDA)
         self.assertEqual(adapter_type_from_label(""), ADAPTER_XHORSE)
+
+    def test_is_xhorse_cable_connected_registry_check(self):
+        class _FakeKey:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        def fake_enum(_key, idx):
+            entries = [
+                ("\\Device\\VCP0", "COM4", 1),
+                ("\\Device\\Serial0", "COM1", 1),
+            ]
+            if idx < len(entries):
+                return entries[idx]
+            raise OSError("no more items")
+
+        with mock.patch("winreg.OpenKey", return_value=_FakeKey()), \
+             mock.patch("winreg.EnumValue", side_effect=fake_enum):
+            self.assertTrue(is_xhorse_cable_connected())
+
+        with mock.patch("winreg.OpenKey", side_effect=OSError("missing key")):
+            self.assertFalse(is_xhorse_cable_connected())
 
 
 if __name__ == "__main__":
