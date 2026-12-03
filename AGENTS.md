@@ -7,6 +7,7 @@
   python -B -m unittest discover -s desktop/tests -t desktop/tests -v
   ```
 - Αν χρειάζεται τοπική δοκιμή, κάνε μόνο τοπικό build ή τρέξε απευθείας το `desktop/src/toyota_studio.py` χωρίς publish / tag / release.
+- Κάθε φορά που χτίζονται τοπικά τα executables (`Toyota Diagnostic Studio.exe`, `TDS_Setup.exe`, `installer/app_payload.zip`), τοποθέτησέ τα πάντα στον ριζικό φάκελο του project (`C:\Users\tsavman\desktop\obd\`) και στο `installer\app_payload.zip` (είναι ήδη στο `.gitignore`).
 - Μόνο όταν επιβεβαιωθούν οι δοκιμές στο αυτοκίνητο και ζητηθεί ρητά `"RELEASE"`, γίνεται merge `dev -> main`, version bump, EXE/Setup build, tag και `gh release create`.
 
 ## Progress Tracking & Session Context
