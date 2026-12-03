@@ -3,10 +3,10 @@
 > Διαβάζεται στην αρχή κάθε session αντί για full-repo scan. Ενημερώνεται μετά από κάθε αλλαγή.
 
 ## Τρέχουσα Κατάσταση
-- **Repository**: `constantine-tt/Toyota-Diagnostic-Suite` (νέο public repo με καθαρό baseline από `v0.5.0`, το προηγούμενο αρχειοθετήθηκε ως private)
-- **Branch**: `main` / `dev`
-- **App Version**: `0.5.0`
-- **Δοκιμές**: 159 hardware-free unit tests (`desktop/tests/`). Εκκρεμεί επιβεβαίωση στο αυτοκίνητο.
+- **Repository**: `constantine-tt/Toyota-Diagnostic-Suite` (νέο public repo με καθαρό baseline από `v0.5.0`)
+- **Branch**: `dev` (τοπικές αλλαγές έτοιμες για commit/push)
+- **App Version**: `0.5.0` (δεν αλλάζει χωρίς ρητό `"RELEASE"`)
+- **Δοκιμές**: **163** hardware-free unit tests OK (`desktop/tests/`, +4 νέα tests στο `test_gps_api.py`). Εκκρεμεί επιβεβαίωση στο αυτοκίνητο.
 
 ## Χάρτης Βασικών Αρχείων
 - `desktop/src/toyota_studio.py` — Κύριο desktop GUI app (`APP_VERSION`)
@@ -16,11 +16,15 @@
 - `desktop/src/toyota_probe.py`, `desktop/src/kwp2000_probe.py` — ECU probing & KWP2000 discovery
 - `desktop/src/toyota_catalog.py`, `desktop/src/toyota_vehicles.py`, `desktop/src/toyota_analyzer.py` — Catalog, vehicle profiles, log/data analysis
 - `desktop/src/toyota_logger.py`, `desktop/src/toyota_app_log.py`, `desktop/src/toyota_gps_api.py`, `desktop/src/toyota_i18n.py`, `desktop/src/toyota_updater.py` — Logging, GPS, i18n, auto-updater
-- `desktop/tests/` — Unit tests (`fake_j2534.py`, `test_adapter.py`, `test_connect.py`, `test_drive_log_fixes.py`, `test_fixes.py`, `test_kline.py`, `test_updater.py`)
+- `desktop/tests/` — Unit tests (`fake_j2534.py`, `test_adapter.py`, `test_connect.py`, `test_drive_log_fixes.py`, `test_fixes.py`, `test_gps_api.py`, `test_kline.py`, `test_updater.py`)
 - `installer/` — `installer.py`, `uninstaller.py`, `ToyotaDiagnosticStudio_Setup.spec`
 
-## Πρόσφατο Ιστορικό
-- **v0.5.0 (2026-12-03)** — Νέα καθαρή αρχική έκδοση στο νέο public repo `Toyota-Diagnostic-Suite` (με όλες τις τελευταίες αλλαγές από `8dff55e`: CAN Mode 03/07 parsing, per-ECU Clear All, Panda multi-frame ISO-TP, ECU customization read-back verification, live PID `01 EF`, E12 Active Tests & K-Line FAST_INIT timing), αναλυτικό `README.md` και build EXE/Setup release.
+## Πρόσφατες Ενημερώσεις
+- **2026-12-03 · GPRS.gr GPS API (`toyota_gps_api.py`, `test_gps_api.py`)**:
+  - Το `login_web()` και το `download_history_web_csv()` καταγράφουν πλέον αναλυτικά το `_last_web_error` (λάθος credentials, κενή απάντηση export).
+  - Στο `download_history_to_csv()`, αν το web login πετύχει αλλά το `fn_export.php` επιστρέψει κενό αποτέλεσμα, γίνεται έλεγχος με `fetch_objects_web()` και επιστρέφεται σαφές μήνυμα με τις διαθέσιμες συσκευές/IMEI του λογαριασμού αντί για πτώση στα ανενεργά REST/V1 endpoints (`404`).
+  - Το `_api_request()` ανιχνεύει PHP/HTML απαντήσεις (όπως το σχολιασμένο `/api/api.php` του `gprs.gr`) αντί για ασαφές `JSONDecodeError`.
+- **v0.5.0 (2026-12-03)** — Νέα καθαρή αρχική έκδοση στο νέο public repo `Toyota-Diagnostic-Suite` (με όλες τις τελευταίες αλλαγές από `8dff55e`), αναλυτικό `README.md` και GitHub Release `v0.5.0`.
 
 ## Επόμενα Βήματα / Εκκρεμότητες
 - [ ] Επιβεβαίωση στο αυτοκίνητο για τους κωδικούς Mode 03/07, τα αποτελέσματα Clear All ανά ECU, τις απαντήσεις πολλών πλαισίων με Panda, το FAST_INIT timing και τα E12 Active Tests UI.

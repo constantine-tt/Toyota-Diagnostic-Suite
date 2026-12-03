@@ -290,6 +290,7 @@ class GprsGrClient:
         self.api_token = (api_token or "").strip()
         self.bearer_token = None
         self.is_web_logged_in = False
+        self._last_web_error = None
 
         self.ctx = ssl.create_default_context()
         self.cookie_jar = http.cookiejar.CookieJar()
@@ -310,8 +311,10 @@ class GprsGrClient:
         POST https://gprs.gr/func/fn_connect.php (cmd=login)
         """
         if self.is_web_logged_in:
+            self._last_web_error = None
             return True
         if not self.username or not self.password:
+            self._last_web_error = "Missing username or password for gprs.gr web login."
             return False
 
         url = f"{self.base_url}/func/fn_connect.php"
@@ -333,9 +336,17 @@ class GprsGrClient:
                 upper = raw.upper()
                 if "LOGIN_TRACKING" in raw and "INCORRECT" not in upper and "ERROR" not in upper:
                     self.is_web_logged_in = True
+                    self._last_web_error = None
                     return True
-        except Exception:
-            pass
+                if "INCORRECT" in upper:
+                    self._last_web_error = "Incorrect gprs.gr username or password."
+                elif raw:
+                    self._last_web_error = f"Unexpected web login response: {raw[:120]}"
+                else:
+                    self._last_web_error = "Empty web login response from gprs.gr."
+        except Exception as e:
+            self._last_web_error = f"Web login request failed: {e}"
+            log.debug("GPS web login failed: %s", e)
         return False
 
     def fetch_objects_web(self):
@@ -387,15 +398,26 @@ class GprsGrClient:
             with self.opener.open(req, timeout=30) as resp:
                 if resp.status == 200:
                     csv_bytes = resp.read()
-                    text_sample = csv_bytes[:200].decode("utf-8", errors="ignore").lower()
-                    if "dt,lat,lng" in text_sample or "dt,lat,lon" in text_sample:
+                    text_sample = csv_bytes[:200].decode("utf-8", errors="ignore").strip()
+                    lower_sample = text_sample.lower()
+                    if "dt,lat,lng" in lower_sample or "dt,lat,lon" in lower_sample:
                         with open(out_csv_path, "wb") as f:
                             f.write(csv_bytes)
-                        # Μετράμε τις γραμμές
                         rows_count = max(0, len(csv_bytes.splitlines()) - 1)
+                        self._last_web_error = None
                         return rows_count
-        except Exception:
-            pass
+                    if not csv_bytes:
+                        self._last_web_error = (
+                            f"gprs.gr returned an empty export for IMEI '{target_imei}' "
+                            "(check that the 15-digit IMEI belongs to this account)."
+                        )
+                    else:
+                        self._last_web_error = f"Unexpected export response from gprs.gr: {text_sample[:120]}"
+                else:
+                    self._last_web_error = f"Web export returned HTTP {resp.status}."
+        except Exception as e:
+            self._last_web_error = f"Web export request failed: {e}"
+            log.debug("GPS web export failed: %s", e)
         return None
 
     # ─────────────────────────────────────────────────────────────────────────
@@ -530,6 +552,9 @@ class GprsGrClient:
                         return []
                     if raw.upper().startswith("ERROR"):
                         raise RuntimeError(f"GPRS.gr API απάντησε: {raw}")
+                    stripped = raw.lstrip().lower()
+                    if stripped.startswith(("<!--<", "<?", "<html", "<!doctype")):
+                        raise RuntimeError("REST API endpoint returned PHP/HTML instead of JSON (disabled on server).")
                     data = json.loads(raw)
                     if isinstance(data, dict) and "error" in data:
                         raise RuntimeError(f"GPRS.gr API σφάλμα: {data['error']}")
@@ -555,7 +580,7 @@ class GprsGrClient:
             if web_devs:
                 devices.extend(web_devs)
             elif self.username and self.password and not self.is_web_logged_in:
-                errors.append("Web login failed (check username/password).")
+                errors.append(self._last_web_error or "Web login failed (check username/password).")
         except Exception as e:
             log.debug("GPS web fetch_objects failed: %s", e)
             errors.append(f"Web: {e}")
@@ -648,7 +673,19 @@ class GprsGrClient:
         if count is not None:
             return out_csv_path, count
 
+        if self.is_web_logged_in:
+            web_devs = self.fetch_objects_web()
+            if web_devs and not any(d.get("imei") == target_imei for d in web_devs):
+                avail = ", ".join(f"{d.get('name', '?')} ({d.get('imei', '?')})" for d in web_devs)
+                raise RuntimeError(
+                    f"IMEI '{target_imei}' was not found in your gprs.gr account. "
+                    f"Available devices: {avail}"
+                )
+
         errors = []
+        if self._last_web_error:
+            errors.append(f"Web: {self._last_web_error}")
+
         # 2. Fallback: REST API OBJECT_GET_MESSAGES
         cmd = f"OBJECT_GET_MESSAGES,{target_imei},{dtf},{dtt}"
         raw_msgs = None
@@ -675,6 +712,9 @@ class GprsGrClient:
                     candidate = rep_data.get("data")
                     if isinstance(candidate, (list, dict)):
                         raw_msgs = candidate
+                elif isinstance(rep_data, dict) and not rep_data.get("success"):
+                    msg = rep_data.get("message") or rep_data.get("error") or "request unsuccessful"
+                    errors.append(f"V1: {msg}")
             except Exception as e:
                 errors.append(f"V1: {e}")
 
