@@ -1006,6 +1006,124 @@ class StudioLogFixRegressionTests(unittest.TestCase):
             self.assertIn("Mode 21", body)
             self.assertIn("Mode 22", body)
 
+    def test_catalog_reload_resolves_after_late_creation(self):
+        import sqlite3
+        import toyota_catalog as tc
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = os.path.join(tmp, "catalog.sqlite")
+            orig_inst = tc._catalog_instance
+            try:
+                tc._catalog_instance = None
+                with mock.patch.object(tc, "find_catalog_db", return_value=None):
+                    cat = tc.get_catalog()
+                    self.assertFalse(cat.is_open())
+
+                # Simulate catalog.sqlite appearing later on disk
+                conn = sqlite3.connect(db_path)
+                conn.execute("CREATE TABLE IF NOT EXISTS vehicles (name TEXT, region TEXT)")
+                conn.commit()
+                conn.close()
+
+                with mock.patch.object(tc, "find_catalog_db", return_value=db_path):
+                    cat2 = tc.get_catalog()
+                    self.assertIs(cat2, cat)
+                    self.assertTrue(cat2.is_open())
+            finally:
+                if tc._catalog_instance is not None:
+                    tc._catalog_instance.close()
+                tc._catalog_instance = orig_inst
+
+    def test_on_catalog_downloaded_reloads_and_refreshes_status(self):
+        import toyota_studio as ts
+
+        app = ts.ToyotaStudioApp.__new__(ts.ToyotaStudioApp)
+        app.tk = mock.Mock()
+        app.tab_customize = mock.Mock()
+        app.refresh_driver_status = mock.Mock()
+        app.lbl_status_msg = mock.Mock()
+
+        fake_cat = mock.Mock()
+        with mock.patch.object(ts.toyota_catalog, "get_catalog", return_value=fake_cat):
+            app.on_catalog_downloaded()
+
+        fake_cat.reload.assert_called_once()
+        app.tab_customize.reload_items.assert_called_once()
+        app.refresh_driver_status.assert_called_once()
+
+    def test_active_tests_worker_blocks_while_reconnecting(self):
+        import toyota_i18n
+        import toyota_studio as ts
+
+        app = ts.ToyotaStudioApp.__new__(ts.ToyotaStudioApp)
+        app.tk = mock.Mock()
+        app.worker = mock.Mock()
+        app.worker.is_alive.return_value = True
+        app.connection_state = "RECONNECTING"
+
+        with mock.patch.object(toyota_i18n, "get_language", return_value="en"), \
+             mock.patch.object(ts, "get_language", return_value="en"), \
+             mock.patch.object(ts.messagebox, "showwarning") as mock_warn:
+            res = app._active_tests_worker()
+
+        self.assertIsNone(res)
+        mock_warn.assert_called_once()
+
+    def test_gps_login_dialog_requires_password_or_api_key(self):
+        import toyota_i18n
+        import toyota_studio as ts
+
+        dlg = ts.GpsLoginDialog.__new__(ts.GpsLoginDialog)
+        dlg.tk = mock.Mock()
+        dlg.destroy = mock.Mock()
+        dlg._raw_token = ""
+        dlg._masked_token = ""
+        dlg.ent_url = mock.Mock(get=mock.Mock(return_value="https://gprs.gr"))
+        dlg.ent_user = mock.Mock(get=mock.Mock(return_value="user@example.com"))
+        dlg.ent_pass = mock.Mock(get=mock.Mock(return_value=""))
+        dlg.ent_token = mock.Mock(get=mock.Mock(return_value=""))
+        dlg.ent_imei = mock.Mock(get=mock.Mock(return_value="123456789012345"))
+
+        with mock.patch.object(toyota_i18n, "get_language", return_value="en"), \
+             mock.patch.object(ts.messagebox, "showwarning") as mock_warn, \
+             mock.patch.object(ts.toyota_gps_api, "save_gps_config") as mock_save:
+            dlg._on_ok()
+
+        mock_warn.assert_called_once()
+        mock_save.assert_not_called()
+        dlg.destroy.assert_not_called()
+
+    def test_open_studio_enhanced_session_passes_0xf0_for_emps_9600(self):
+        import ctypes
+        import toyota_studio as ts
+
+        fake_drv = mock.Mock()
+        fake_enh_ch = ctypes.c_ulong(42)
+        worker = mock.Mock()
+        worker.running = True
+        worker.paused = False
+        worker.ch_id = None
+        worker.dev_id = ctypes.c_ulong(7)
+        worker.j2534 = fake_drv
+        worker._external_dev_users = 0
+        worker.lock = mock.MagicMock()
+        worker._connect_kline_channel.return_value = (None, "")
+
+        cfg = {
+            "emps_baud": 9600,
+            "emps_addr": 0x29,
+            "efi_addr": 0x10,
+            "proto_id": ts.ISO14230,
+            "init_addr": 0x00,
+        }
+        with mock.patch.object(ts, "get_active_enhanced_config", return_value=cfg), \
+             mock.patch.object(ts, "open_enhanced_channel", return_value=(fake_enh_ch, 0x29, ts.ISO14230)), \
+             mock.patch.object(ts, "_stop_kwp_comm") as mock_stop:
+            with ts.open_studio_enhanced_session(worker, target="emps"):
+                pass
+
+        mock_stop.assert_called_once_with(fake_drv, fake_enh_ch, 0x29, tester_addr=0xF0)
+
 
 if __name__ == "__main__":
     unittest.main()

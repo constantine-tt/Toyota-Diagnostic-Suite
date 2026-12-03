@@ -6,7 +6,7 @@
 - **Repository**: `constantine-tt/Toyota-Diagnostic-Suite` (νέο public repo με καθαρό baseline από `v0.5.0`)
 - **Branch**: `dev` (commit & push, χωρίς EXE build — App Version παραμένει `0.5.0`)
 - **App Version**: `0.5.0` (δεν αλλάζει χωρίς ρητό `"RELEASE"`)
-- **Δοκιμές**: **177** hardware-free unit tests OK (`desktop/tests/`). Εκκρεμεί επιβεβαίωση στο αυτοκίνητο.
+- **Δοκιμές**: **182** hardware-free unit tests OK (`desktop/tests/`). Εκκρεμεί επιβεβαίωση στο αυτοκίνητο.
 
 ## Χάρτης Βασικών Αρχείων
 - `desktop/src/toyota_studio.py` — Κύριο desktop GUI app (`APP_VERSION`)
@@ -20,6 +20,9 @@
 - `installer/` — `installer.py`, `uninstaller.py`, `ToyotaDiagnosticStudio_Setup.spec`
 
 ## Πρόσφατες Ενημερώσεις
+- **2026-12-03 · Catalog Reload, OSError Recovery, Active Tests & GPS Validation (`toyota_catalog.py`, `toyota_studio.py`, `toyota_analyzer.py`, `test_fixes.py`)**:
+  - Προστέθηκε `ToyotaCatalog.reload()` + αυτόματο reload στο `get_catalog()` & `on_catalog_downloaded()` (μαζί με `refresh_driver_status()`), ώστε να ενημερώνονται άμεσα τα Customizations και το `lbl_cat_info` χωρίς restart.
+  - Προστέθηκε ανάκτηση `OSError` του J2534 DLL (`RECONNECTING` + μηδενισμός `dev_id`/`ch_id`), `RECONNECTING`/`PROBING`/`CONNECTING` guard στο `_active_tests_worker()`, `tester_addr=0xF0` στο `_stop_kwp_comm()` για 9600-baud EMPS, ευθυγράμμιση `GpsLoginDialog._on_ok()` (`api_token or (username and password)`), και `sag_events + spike_events` στο header του tab Voltage Events (`toyota_analyzer.py`) (**182** tests OK).
 - **2026-12-03 · Code Review Fixes & Mode 01/21/22 Info (`installer.py`, `uninstaller.py`, `toyota_studio.py`, `toyota_adapter.py`, `toyota_gui_extensions.py`, `toyota_i18n.py`, `test_fixes.py`)**:
   - **Uninstaller Data-Loss Fix**: Ο installer γράφει `install_manifest.json` και ο uninstaller διαγράφει ΜΟΝΟ αρχεία/φακέλους της εφαρμογής από το manifest (ή allowlist σε legacy εγκατάσταση) με μη-αναδρομικό `rmdir`, προστατεύοντας τυχόν προσωπικά αρχεία αν εγκατασταθεί π.χ. στον φάκελο Documents.
   - **CAN Auto-Log Fix**: Το `Always log when connected` (`_is_ready_for_logging`) ενεργοποιείται πλέον κανονικά και για `J2534 CAN` / `PANDA CAN` (όχι μόνο `HARDWARE`/`CONNECTED`), παρακάμπτοντας μόνο `CONNECTING`/`PROBING`/`RECONNECTING`.

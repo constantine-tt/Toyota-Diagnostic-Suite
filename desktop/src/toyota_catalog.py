@@ -225,6 +225,12 @@ class ToyotaCatalog:
                     pass
                 self._conn = None
 
+    def reload(self, db_path: Optional[str] = None) -> bool:
+        """Close any cached SQLite handle and re-resolve catalog.sqlite on disk."""
+        self.close()
+        self.db_path = db_path or find_catalog_db()
+        return self.is_open()
+
     # ─────────────────────────────────────────────────────────────────────────
     # Οχήματα & Μοντέλα (Vehicles)
     # ─────────────────────────────────────────────────────────────────────────
@@ -534,4 +540,6 @@ def get_catalog() -> ToyotaCatalog:
     global _catalog_instance
     if _catalog_instance is None:
         _catalog_instance = ToyotaCatalog()
+    elif not _catalog_instance.is_open():
+        _catalog_instance.reload()
     return _catalog_instance

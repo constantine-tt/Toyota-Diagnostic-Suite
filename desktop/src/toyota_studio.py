@@ -186,7 +186,11 @@ def open_studio_enhanced_session(worker, target="efi"):
     finally:
         if enh_ch and getattr(enh_ch, "value", 0) and drv:
             if worker.running and proto_id == ISO14230:
-                _stop_kwp_comm(drv, enh_ch, ecu_addr)
+                stop_tester = 0xF0 if (target == "emps" and cfg.get("emps_baud") == 9600) else 0xF1
+                try:
+                    _stop_kwp_comm(drv, enh_ch, ecu_addr, tester_addr=stop_tester)
+                except TypeError:
+                    _stop_kwp_comm(drv, enh_ch, ecu_addr)
             try:
                 drv.PassThruDisconnect(enh_ch)
             except Exception:
@@ -647,32 +651,61 @@ class TelemetryWorker(threading.Thread):
                         skip_sample = True
                         self.data_queue.put({"status": "RECONNECTING", "mode": "RECONNECTING"})
                     else:
-                        r_rpm = read_m01(0x0C)
-                        r_stft = read_m01(0x06)
-                        r_maf = read_m01(0x10)
-                        r_adv = read_m01(0x0E)
+                        try:
+                            r_rpm = read_m01(0x0C)
+                            r_stft = read_m01(0x06)
+                            r_maf = read_m01(0x10)
+                            r_adv = read_m01(0x0E)
 
-                        if not use_can and r_rpm is None and r_stft is None and r_maf is None and r_adv is None:
-                            consecutive_misses += 1
-                            if consecutive_misses == MISS_THRESHOLD:
-                                log.warning("K-Line lost (%d empty cycles), entering RECONNECTING", MISS_THRESHOLD)
-                                self.data_queue.put({"status": "RECONNECTING", "mode": "RECONNECTING"})
-                            reconnecting = consecutive_misses >= MISS_THRESHOLD
-                            skip_sample = True
-                        else:
-                            consecutive_misses = 0
-                            rpm = int(round(((r_rpm[0] * 256) + r_rpm[1]) / 4.0)) if r_rpm and len(r_rpm) >= 2 else ""
+                            if not use_can and r_rpm is None and r_stft is None and r_maf is None and r_adv is None:
+                                consecutive_misses += 1
+                                if consecutive_misses == MISS_THRESHOLD:
+                                    log.warning("K-Line lost (%d empty cycles), entering RECONNECTING", MISS_THRESHOLD)
+                                    self.data_queue.put({"status": "RECONNECTING", "mode": "RECONNECTING"})
+                                reconnecting = consecutive_misses >= MISS_THRESHOLD
+                                skip_sample = True
+                            else:
+                                consecutive_misses = 0
+                                rpm = int(round(((r_rpm[0] * 256) + r_rpm[1]) / 4.0)) if r_rpm and len(r_rpm) >= 2 else ""
 
-                            volt = v_reader.read(rpm)
+                                volt = v_reader.read(rpm)
 
-                            now_m = time.monotonic()
-                            if not fast:
-                                r_spd = read_m01(0x0D)
-                                r_load = read_m01(0x04)
-                                r_tps = read_m01(0x11)
-                                if ef_supported:
-                                    slow_pid = FULL_ROTATING_PIDS[full_slot % len(FULL_ROTATING_PIDS)]
-                                    full_slot += 1
+                                now_m = time.monotonic()
+                                if not fast:
+                                    r_spd = read_m01(0x0D)
+                                    r_load = read_m01(0x04)
+                                    r_tps = read_m01(0x11)
+                                    if ef_supported:
+                                        slow_pid = FULL_ROTATING_PIDS[full_slot % len(FULL_ROTATING_PIDS)]
+                                        full_slot += 1
+                                        if slow_pid == E12_ACTUATOR_STATUS_PID:
+                                            r_ef = read_e12_actuator_status(self.j2534, self.ch_id, timeout_ms=180,
+                                                                            pid=E12_ACTUATOR_STATUS_PID)
+                                            if r_ef and len(r_ef) >= 2:
+                                                cached_ef = list(r_ef)
+                                        else:
+                                            r_slow = read_m01(slow_pid)
+                                            if r_slow and len(r_slow) >= 1:
+                                                if slow_pid == 0x05:
+                                                    cached_ect = r_slow[0] - 40
+                                                else:
+                                                    cached_ltft = round((r_slow[0] - 128) * 100.0 / 128.0, 1)
+                                    else:
+                                        r_ect = read_m01(0x05)
+                                        r_ltft = read_m01(0x07)
+                                        if r_ect and len(r_ect) >= 1:
+                                            cached_ect = r_ect[0] - 40
+                                        if r_ltft and len(r_ltft) >= 1:
+                                            cached_ltft = round((r_ltft[0] - 128) * 100.0 / 128.0, 1)
+                                    r_fsys = read_m01(0x03)
+                                    last_slow_poll = now_m
+                                else:
+                                    # FAST: RPM, STFT, MAF, advance (above) + TPS every cycle, and LTFT, coolant
+                                    # or PID 01 EF in turn. Speed, load and fuel system are not polled.
+                                    r_spd = r_load = r_fsys = None
+                                    r_tps = read_m01(0x11)
+                                    slow_pid = FAST_ROTATING_PIDS[fast_slot % len(FAST_ROTATING_PIDS)]
+                                    fast_slot += 1
                                     if slow_pid == E12_ACTUATOR_STATUS_PID:
                                         r_ef = read_e12_actuator_status(self.j2534, self.ch_id, timeout_ms=180,
                                                                         pid=E12_ACTUATOR_STATUS_PID)
@@ -685,60 +718,45 @@ class TelemetryWorker(threading.Thread):
                                                 cached_ect = r_slow[0] - 40
                                             else:
                                                 cached_ltft = round((r_slow[0] - 128) * 100.0 / 128.0, 1)
-                                else:
-                                    r_ect = read_m01(0x05)
-                                    r_ltft = read_m01(0x07)
-                                    if r_ect and len(r_ect) >= 1:
-                                        cached_ect = r_ect[0] - 40
-                                    if r_ltft and len(r_ltft) >= 1:
-                                        cached_ltft = round((r_ltft[0] - 128) * 100.0 / 128.0, 1)
-                                r_fsys = read_m01(0x03)
-                                last_slow_poll = now_m
-                            else:
-                                # FAST: RPM, STFT, MAF, advance (above) + TPS every cycle, and LTFT, coolant
-                                # or PID 01 EF in turn. Speed, load and fuel system are not polled.
-                                r_spd = r_load = r_fsys = None
-                                r_tps = read_m01(0x11)
-                                slow_pid = FAST_ROTATING_PIDS[fast_slot % len(FAST_ROTATING_PIDS)]
-                                fast_slot += 1
-                                if slow_pid == E12_ACTUATOR_STATUS_PID:
-                                    r_ef = read_e12_actuator_status(self.j2534, self.ch_id, timeout_ms=180,
-                                                                    pid=E12_ACTUATOR_STATUS_PID)
-                                    if r_ef and len(r_ef) >= 2:
-                                        cached_ef = list(r_ef)
-                                else:
-                                    r_slow = read_m01(slow_pid)
-                                    if r_slow and len(r_slow) >= 1:
-                                        if slow_pid == 0x05:
-                                            cached_ect = r_slow[0] - 40
-                                        else:
-                                            cached_ltft = round((r_slow[0] - 128) * 100.0 / 128.0, 1)
-                                last_slow_poll = now_m
-                            spd = r_spd[0] if r_spd and len(r_spd) >= 1 else ""
-                            load = round((r_load[0] * 100.0) / 255.0, 1) if r_load and len(r_load) >= 1 else ""
-                            tps = round((r_tps[0] * 100.0) / 255.0, 1) if r_tps and len(r_tps) >= 1 else ""
-                            ect = cached_ect
-                            stft = round((r_stft[0] - 128) * 100.0 / 128.0, 1) if r_stft and len(r_stft) >= 1 else ""
-                            ltft = cached_ltft
-                            maf = round(((r_maf[0] * 256) + r_maf[1]) / 100.0, 2) if r_maf and len(r_maf) >= 2 else ""
-                            adv = round((r_adv[0] / 2.0) - 64.0, 1) if r_adv and len(r_adv) >= 1 else ""
-                            fsys = r_fsys[0] if r_fsys and len(r_fsys) >= 1 else ""
+                                    last_slow_poll = now_m
+                                spd = r_spd[0] if r_spd and len(r_spd) >= 1 else ""
+                                load = round((r_load[0] * 100.0) / 255.0, 1) if r_load and len(r_load) >= 1 else ""
+                                tps = round((r_tps[0] * 100.0) / 255.0, 1) if r_tps and len(r_tps) >= 1 else ""
+                                ect = cached_ect
+                                stft = round((r_stft[0] - 128) * 100.0 / 128.0, 1) if r_stft and len(r_stft) >= 1 else ""
+                                ltft = cached_ltft
+                                maf = round(((r_maf[0] * 256) + r_maf[1]) / 100.0, 2) if r_maf and len(r_maf) >= 2 else ""
+                                adv = round((r_adv[0] / 2.0) - 64.0, 1) if r_adv and len(r_adv) >= 1 else ""
+                                fsys = r_fsys[0] if r_fsys and len(r_fsys) >= 1 else ""
 
-                            if maf == 655.35 or (rpm == 0 and isinstance(maf, float) and maf > 200.0):
-                                maf = 0.0
+                                if maf == 655.35 or (rpm == 0 and isinstance(maf, float) and maf > 200.0):
+                                    maf = 0.0
 
-                            ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
-                            sample = {
-                                "timestamp": ts, "ecu_volt": volt, "rpm": rpm, "speed_kmh": spd,
-                                "load_pct": load, "tps_pct": tps, "coolant_c": ect,
-                                "stft_pct": stft, "ltft_pct": ltft, "maf_gs": maf,
-                                "ign_adv": adv, "fuel_sys": fsys,
-                                "pid_ef": list(cached_ef) if cached_ef else None,   # GUI only, not in the CSV
-                            }
+                                ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+                                sample = {
+                                    "timestamp": ts, "ecu_volt": volt, "rpm": rpm, "speed_kmh": spd,
+                                    "load_pct": load, "tps_pct": tps, "coolant_c": ect,
+                                    "stft_pct": stft, "ltft_pct": ltft, "maf_gs": maf,
+                                    "ign_adv": adv, "fuel_sys": fsys,
+                                    "pid_ef": list(cached_ef) if cached_ef else None,   # GUI only, not in the CSV
+                                }
+                        except OSError as os_err:
+                            if not self.running:
+                                break
+                            if use_can:
+                                raise
+                            log.warning("J2534 driver OSError (%s); resetting device handle and entering RECONNECTING", os_err)
+                            self.ch_id = None
+                            self.dev_id = ctypes.c_ulong(0)
+                            consecutive_misses = MISS_THRESHOLD
+                            reconnecting = True
+                            skip_sample = True
+                            sample = None
+                            self.data_queue.put({"status": "RECONNECTING", "mode": "RECONNECTING"})
 
-                            if self.is_logging and self.csv_writer:
-                                self.csv_writer.writerow([ts, volt, rpm, spd, load, tps, ect, stft, ltft, maf, adv, fsys])
-                                self.log_file.flush()
+                        if not skip_sample and sample is not None and self.is_logging and self.csv_writer:
+                            self.csv_writer.writerow([ts, volt, rpm, spd, load, tps, ect, stft, ltft, maf, adv, fsys])
+                            self.log_file.flush()
 
                 if not skip_sample and sample is not None:
                     self.data_queue.put(sample)
@@ -752,8 +770,11 @@ class TelemetryWorker(threading.Thread):
                     time.sleep(0.015 if fast else 0.035)
 
         except Exception as e:
-            log.exception("TelemetryWorker hardware error")
-            self.data_queue.put({"error": f"Σφάλμα hardware: {str(e)}"})
+            if not self.running:
+                log.debug("TelemetryWorker stopped during driver call: %s", e)
+            else:
+                log.exception("TelemetryWorker hardware error")
+                self.data_queue.put({"error": f"Σφάλμα hardware: {str(e)}"})
         finally:
             if not self.running:
                 acquired = self.lock.acquire(timeout=0.5)
@@ -1201,8 +1222,10 @@ class ToyotaStudioApp(tk.Tk):
         CatalogDownloadDialog(self, on_complete_callback=self.on_catalog_downloaded)
 
     def on_catalog_downloaded(self):
+        toyota_catalog.get_catalog().reload()
         if hasattr(self, "tab_customize"):
             self.tab_customize.reload_items()
+        self.refresh_driver_status()
         self.lbl_status_msg.configure(text=t("status_catalog_loaded"))
 
     def _adapter_badge_text(self) -> str:
@@ -3466,6 +3489,14 @@ class ToyotaStudioApp(tk.Tk):
                 "Συνδεθείτε πρώτα με το καλώδιο στο όχημα πριν εκτελέσετε ενεργά τεστ."
             )
             return None
+        if getattr(self, "connection_state", None) in ("CONNECTING", "PROBING", "RECONNECTING"):
+            messagebox.showwarning(
+                "Reconnecting" if is_en else "Επανασύνδεση K-Line",
+                "K-Line is currently connecting or reconnecting. Wait until it shows Connected before running active tests."
+                if is_en else
+                "Η σύνδεση K-Line βρίσκεται σε εξέλιξη ή επανασύνδεση. Περιμένετε να συνδεθεί πριν τρέξετε ενεργά τεστ."
+            )
+            return None
         if worker.can_client is not None or not worker.j2534 or not getattr(worker.dev_id, "value", 0):
             messagebox.showinfo(
                 "J2534 K-Line Required" if is_en else "Απαιτείται J2534 K-Line",
@@ -4995,7 +5026,7 @@ class GpsLoginDialog(tk.Toplevel):
         api_token = raw_tok if (raw_tok and entered_tok == masked_tok) else entered_tok
         imei_raw  = self.ent_imei.get().strip()
 
-        if not raw_url or (not username and not api_token):
+        if not raw_url or not (api_token or (username and password)):
             messagebox.showwarning(
                 t("gps_dlg_warn_t"),
                 t("gps_dlg_warn_m"),

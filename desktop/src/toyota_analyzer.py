@@ -2050,7 +2050,8 @@ class InAppReportViewer(tk.Frame):
         self.nb.add(self.tab_diag, text=t("rep_t_diag"))
         self.nb.add(self.tab_charts, text=t("rep_t_charts"))
         self.nb.add(self.tab_wot, text=t("rep_t_wot", n=len(pulls)))
-        self.nb.add(self.tab_events, text=t("rep_t_events", n=sag_count))
+        event_count = len(self.elec.get("sag_events", [])) + len(self.elec.get("spike_events", []))
+        self.nb.add(self.tab_events, text=t("rep_t_events", n=event_count))
         self.nb.add(self.tab_raw, text=t("rep_t_raw"))
 
         self.init_diag_tab()
