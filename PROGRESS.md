@@ -6,7 +6,7 @@
 - **Repository**: `constantine-tt/Toyota-Diagnostic-Suite` (νέο public repo με καθαρό baseline από `v0.5.0`)
 - **Branch**: `dev` (commit & push, χωρίς EXE build — App Version παραμένει `0.5.0`)
 - **App Version**: `0.5.0` (δεν αλλάζει χωρίς ρητό `"RELEASE"`)
-- **Δοκιμές**: **172** hardware-free unit tests OK (`desktop/tests/`). Εκκρεμεί επιβεβαίωση στο αυτοκίνητο.
+- **Δοκιμές**: **177** hardware-free unit tests OK (`desktop/tests/`). Εκκρεμεί επιβεβαίωση στο αυτοκίνητο.
 
 ## Χάρτης Βασικών Αρχείων
 - `desktop/src/toyota_studio.py` — Κύριο desktop GUI app (`APP_VERSION`)
@@ -20,6 +20,13 @@
 - `installer/` — `installer.py`, `uninstaller.py`, `ToyotaDiagnosticStudio_Setup.spec`
 
 ## Πρόσφατες Ενημερώσεις
+- **2026-12-03 · Code Review Fixes & Mode 01/21/22 Info (`installer.py`, `uninstaller.py`, `toyota_studio.py`, `toyota_adapter.py`, `toyota_gui_extensions.py`, `toyota_i18n.py`, `test_fixes.py`)**:
+  - **Uninstaller Data-Loss Fix**: Ο installer γράφει `install_manifest.json` και ο uninstaller διαγράφει ΜΟΝΟ αρχεία/φακέλους της εφαρμογής από το manifest (ή allowlist σε legacy εγκατάσταση) με μη-αναδρομικό `rmdir`, προστατεύοντας τυχόν προσωπικά αρχεία αν εγκατασταθεί π.χ. στον φάκελο Documents.
+  - **CAN Auto-Log Fix**: Το `Always log when connected` (`_is_ready_for_logging`) ενεργοποιείται πλέον κανονικά και για `J2534 CAN` / `PANDA CAN` (όχι μόνο `HARDWARE`/`CONNECTED`), παρακάμπτοντας μόνο `CONNECTING`/`PROBING`/`RECONNECTING`.
+  - **Cable Preflight & Non-blocking GUI**: Στο `Protocol Support Check` γίνεται άμεσος non-blocking Registry έλεγχος (`_refresh_xhorse_badge_ui`) χωρίς 5s PowerShell freeze για Panda (`_probe_panda_async`) και με Yes/No επιβεβαίωση αν λείπει `VCP`/`FTDI` entry αντί για απόλυτη απόρριψη.
+  - **Panda Frozen Guard & Vehicle Rename**: Η `install_panda_driver()` δεν επανεκκινεί ποτέ το `.exe` όταν τρέχει packaged (`sys.frozen`), η `on_save_vehicle_name()` ενημερώνει μόνο το listbox (`_refresh_listbox_only`) διατηρώντας άλλες αλλαγές στη φόρμα, και προστέθηκε `(i)` επεξήγηση για `Mode 01/21/22/30` στο Scanner (**177** tests OK).
+- **2026-12-03 · Preflight Connection Check στο Protocol Support Check (`toyota_studio.py`, `toyota_i18n.py`, `test_fixes.py`)**:
+  - Η `on_scan_cable()` ανανεώνει πλέον το adapter status, ελέγχει αν υπάρχει driver (`check_xhorse_driver()`) και αν είναι συνδεδεμένο το καλώδιο USB (`is_xhorse_cable_connected()`) **πριν** καλέσει `scan_xhorse_cable()` (`PassThruOpen`), δείχνοντας καθαρό μήνυμα σύνδεσης αντί για `PassThruOpen failed (ret=8)` (**173** tests OK).
 - **2026-12-03 · Vehicle Manager Layout & Inline Save (`toyota_gui_extensions.py`, `test_fixes.py`)**:
   - Το `Profile Name:` έγινε `Vehicle:` (σε `VehicleManagerDialog` και `VehicleSetupDialog`) με δυναμικό κουμπί `💾 Save` δίπλα στο πεδίο όταν τροποποιείται το όνομα (`on_save_vehicle_name()`).
   - Το `Preferred Adapter:` μετακινήθηκε πριν από το `Connection Protocol:` (μετονομασία από `OBD Protocol:`).

@@ -816,6 +816,8 @@ class StudioLogFixRegressionTests(unittest.TestCase):
             dlg.current_vid = vid
             dlg._loaded_name = orig["name"]
             dlg.on_vehicle_changed = mock.Mock()
+            dlg._refresh_listbox_only = mock.Mock()
+            dlg.load_vehicle_into_form = mock.Mock()
             dlg.refresh_list = mock.Mock()
 
             fake_entry = mock.Mock()
@@ -832,8 +834,177 @@ class StudioLogFixRegressionTests(unittest.TestCase):
             self.assertEqual(reg.get_active()["protocol"], orig["protocol"])
             self.assertEqual(dlg._loaded_name, "My Renamed Corolla")
             fake_btn.pack_forget.assert_called_once()
-            dlg.refresh_list.assert_called_once_with(select_vid=vid)
+            dlg._refresh_listbox_only.assert_called_once_with(select_vid=vid)
+            dlg.refresh_list.assert_not_called()
+            dlg.load_vehicle_into_form.assert_not_called()
             dlg.on_vehicle_changed.assert_called_once()
+
+    def test_on_scan_cable_checks_connection_before_passthru(self):
+        import toyota_i18n
+        import toyota_studio as ts
+
+        app = ts.ToyotaStudioApp.__new__(ts.ToyotaStudioApp)
+        app.tk = mock.Mock()
+        app.worker = None
+        app.selected_adapter_type = ts.ADAPTER_XHORSE
+        app.connection_state = "DISCONNECTED"
+        app.lbl_status_msg = mock.Mock()
+        app.lbl_xh_status = mock.Mock()
+        app.lbl_xh_conn = mock.Mock()
+        app.call_in_main = lambda fn: fn()
+
+        # 1. Missing VCP/FTDI Registry entry -> user cancels prompt -> no PassThru & no Panda PowerShell
+        with mock.patch.object(toyota_i18n, "get_language", return_value="en"), \
+             mock.patch.object(ts, "get_language", return_value="en"), \
+             mock.patch.object(ts, "check_xhorse_driver", return_value=(True, "MVCI32.dll", "OK")), \
+             mock.patch.object(ts, "is_xhorse_cable_connected", return_value=False), \
+             mock.patch.object(ts, "check_panda_driver") as mock_panda, \
+             mock.patch.object(ts, "scan_xhorse_cable") as mock_scan, \
+             mock.patch.object(ts.messagebox, "askyesno", return_value=False) as mock_ask:
+            app.on_scan_cable()
+
+        mock_panda.assert_not_called()
+        mock_scan.assert_not_called()
+        mock_ask.assert_called_once()
+
+        # 2. User confirms cable is actually plugged in despite no Registry match -> scan runs
+        done_ev = mock.Mock()
+        orig_thread = ts.threading.Thread
+
+        def inline_thread(target, daemon=True):
+            target()
+            done_ev()
+            return mock.Mock()
+
+        app.btn_scan_cable = mock.Mock()
+        app.btn_scan_cable.winfo_exists.return_value = True
+        with mock.patch.object(toyota_i18n, "get_language", return_value="en"), \
+             mock.patch.object(ts, "get_language", return_value="en"), \
+             mock.patch.object(ts, "check_xhorse_driver", return_value=(True, "MVCI32.dll", "OK")), \
+             mock.patch.object(ts, "is_xhorse_cable_connected", return_value=False), \
+             mock.patch.object(ts, "scan_xhorse_cable", return_value={"live_ok": False, "error": "fail"}) as mock_scan2, \
+             mock.patch.object(ts.messagebox, "askyesno", return_value=True), \
+             mock.patch.object(ts.messagebox, "showwarning"), \
+             mock.patch.object(ts.threading, "Thread", side_effect=inline_thread):
+            app.on_scan_cable()
+
+        mock_scan2.assert_called_once()
+        done_ev.assert_called_once()
+
+    def test_always_log_when_connected_works_for_can_and_kline_modes(self):
+        import queue
+        import toyota_studio as ts
+
+        app = ts.ToyotaStudioApp.__new__(ts.ToyotaStudioApp)
+        app.tk = mock.Mock()
+        app._probe_hint_pending = False
+        app.data_queue = queue.Queue()
+        app.always_log_var = mock.Mock()
+        app.always_log_var.get.return_value = True
+        app.worker = mock.Mock()
+        app.worker.is_alive.return_value = True
+        app.worker.is_logging = False
+        app.lbl_status_msg = mock.Mock()
+        app.update_connection_ui = mock.Mock(side_effect=lambda m: setattr(app, "connection_state", m))
+        app._start_logging_session = mock.Mock()
+        app.draw_oscilloscopes = mock.Mock()
+        app.after = mock.Mock()
+
+        for mode, should_start in [
+            ("RECONNECTING", False),
+            ("PROBING", False),
+            ("J2534 CAN", True),
+            ("PANDA CAN", True),
+            ("HARDWARE", True),
+        ]:
+            app._start_logging_session.reset_mock()
+            app.data_queue.put({"status": "CONNECTED", "mode": mode})
+            app.poll_telemetry()
+            if should_start:
+                app._start_logging_session.assert_called_once(),
+            else:
+                app._start_logging_session.assert_not_called()
+
+    def test_install_panda_driver_does_not_relaunch_frozen_exe(self):
+        import sys
+        import toyota_adapter as ta
+
+        with mock.patch.object(sys, "frozen", True, create=True), \
+             mock.patch("subprocess.run") as mock_run:
+            ok, msg = ta.install_panda_driver()
+
+        self.assertFalse(ok)
+        self.assertIn("EXE", msg)
+        mock_run.assert_not_called()
+
+    def test_uninstaller_preserves_unrelated_files_using_manifest_and_legacy_allowlist(self):
+        import importlib.util
+        import json
+
+        uninst_path = os.path.abspath(
+            os.path.join(os.path.dirname(__file__), "..", "..", "installer", "uninstaller.py")
+        )
+        spec = importlib.util.spec_from_file_location("tds_uninstaller_test", uninst_path)
+        uninst = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(uninst)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            # Simulate installing into a shared folder like Documents with unrelated user files
+            user_doc = os.path.join(tmp, "important_tax_doc.pdf")
+            user_sub = os.path.join(tmp, "Personal Photos")
+            os.makedirs(user_sub, exist_ok=True)
+            user_photo = os.path.join(user_sub, "trip.jpg")
+            for p in (user_doc, user_photo):
+                with open(p, "w", encoding="utf-8") as f:
+                    f.write("keep me")
+
+            # Suite files + manifest
+            os.makedirs(os.path.join(tmp, "xhorse_driver"), exist_ok=True)
+            os.makedirs(os.path.join(tmp, "logs"), exist_ok=True)
+            os.makedirs(os.path.join(tmp, "reports"), exist_ok=True)
+            suite_exe = os.path.join(tmp, "Toyota Diagnostic Studio.exe")
+            drv_dll = os.path.join(tmp, "xhorse_driver", "MVCI32.dll")
+            log_csv = os.path.join(tmp, "logs", "drive.csv")
+            rep_html = os.path.join(tmp, "reports", "out.html")
+            for p in (suite_exe, drv_dll, log_csv, rep_html):
+                with open(p, "w", encoding="utf-8") as f:
+                    f.write("suite")
+
+            manifest = {
+                "version": 1,
+                "files": [
+                    "Toyota Diagnostic Studio.exe",
+                    "xhorse_driver/MVCI32.dll",
+                    "install_manifest.json",
+                ],
+                "dirs": ["logs", "reports", "xhorse_driver"],
+            }
+            with open(os.path.join(tmp, "install_manifest.json"), "w", encoding="utf-8") as mf:
+                json.dump(manifest, mf)
+
+            with mock.patch.object(uninst, "get_desktop_dir", return_value=tmp), \
+                 mock.patch.object(uninst, "get_start_menu_dir", return_value=tmp), \
+                 mock.patch.object(uninst, "remove_registry_keys"):
+                uninst.perform_uninstall(tmp, keep_logs=False, _spawn_cleanup=False)
+
+            self.assertFalse(os.path.exists(suite_exe))
+            self.assertFalse(os.path.exists(drv_dll))
+            self.assertFalse(os.path.exists(os.path.join(tmp, "logs")))
+            self.assertFalse(os.path.exists(os.path.join(tmp, "reports")))
+            # Unrelated user files & folder MUST stay intact!
+            self.assertTrue(os.path.isfile(user_doc))
+            self.assertTrue(os.path.isfile(user_photo))
+            self.assertTrue(os.path.isdir(tmp))
+
+    def test_i18n_scanner_info_mentions_mode_01_21_22(self):
+        import toyota_i18n
+
+        for lang in ("en", "el"):
+            d = toyota_i18n.TRANSLATIONS[lang]
+            body = d["scan_info_body"]
+            self.assertIn("Mode 01", body)
+            self.assertIn("Mode 21", body)
+            self.assertIn("Mode 22", body)
 
 
 if __name__ == "__main__":

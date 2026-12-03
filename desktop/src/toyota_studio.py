@@ -1213,6 +1213,10 @@ class ToyotaStudioApp(tk.Tk):
         """Show which physical cable each adapter label ('OBD' vs 'OBD/CAN') refers to."""
         messagebox.showinfo(t("adap_info_title"), t("adap_info_body"))
 
+    def on_show_scanner_info(self):
+        """Explain Mode 01, Mode 21, Mode 22 (UDS), and Mode 30 PID/DID scans."""
+        messagebox.showinfo(t("scan_info_title"), t("scan_info_body"))
+
     def on_header_vehicle_changed(self, event=None):
         sel_name = self.cmb_active_vehicle.get()
         for v in self.vehicle_registry.get_all():
@@ -2183,8 +2187,8 @@ class ToyotaStudioApp(tk.Tk):
         self.btn_scan_cable.pack(side=tk.LEFT)
         self.apply_hover(self.btn_scan_cable, "#0f766e", "#14b8a6")
 
-        # Comma Panda Status & Installer
-        pd_ok, pd_pkg, pd_dev, pd_msg = check_panda_driver()
+        # Comma Panda Status & Installer (USB PNP probe runs asynchronously so startup stays snappy)
+        pd_ok, pd_pkg, pd_dev, pd_msg = check_panda_driver(probe_usb=False)
         f_pd = tk.Frame(adap_box, bg="#0d1527", padx=12, pady=8, highlightthickness=1, highlightbackground="#1e293b")
         f_pd.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True, padx=(6, 0))
 
@@ -2198,6 +2202,7 @@ class ToyotaStudioApp(tk.Tk):
         self.lbl_pd_conn = tk.Label(pd_stat_row, text=t("cable_conn_ok") if pd_dev else t("cable_conn_no"),
                                     font=("Segoe UI", 8, "bold"), fg="#34d399" if pd_dev else "#f87171", bg="#0d1527")
         self.lbl_pd_conn.pack(side=tk.LEFT)
+        self.after(150, self._probe_panda_async)
         btn_inst_pd = self.bind_i18n(tk.Button(f_pd, text=t("pd_btn"), font=("Segoe UI", 8, "bold"),
                                 bg="#059669", fg="#ffffff", padx=8, pady=3, relief="flat", cursor="hand2",
                                 command=self.on_install_panda_driver_click), "pd_btn")
@@ -2306,7 +2311,14 @@ class ToyotaStudioApp(tk.Tk):
         f_scan.pack(fill=tk.X)
         tk.Frame(f_scan, bg="#f43f5e", height=3).pack(fill=tk.X, side=tk.TOP, pady=(0, 6))
 
-        self.bind_i18n(tk.Label(f_scan, text=t("scan_title"), font=("Segoe UI", 11, "bold"), fg="#f43f5e", bg="#131e32"), "scan_title").pack(anchor="w")
+        scan_hdr = tk.Frame(f_scan, bg="#131e32")
+        scan_hdr.pack(fill=tk.X)
+        self.bind_i18n(tk.Label(scan_hdr, text=t("scan_title"), font=("Segoe UI", 11, "bold"), fg="#f43f5e", bg="#131e32"), "scan_title").pack(side=tk.LEFT)
+        btn_scan_info = tk.Button(scan_hdr, text="ⓘ", font=("Segoe UI", 9, "bold"),
+                                  fg="#38bdf8", bg="#1e293b", activebackground="#334155", activeforeground="#ffffff",
+                                  padx=6, pady=0, relief="flat", cursor="hand2", command=self.on_show_scanner_info)
+        btn_scan_info.pack(side=tk.LEFT, padx=(8, 0))
+        self.apply_hover(btn_scan_info, "#1e293b", "#334155")
         self.bind_i18n(tk.Label(f_scan, text=t("scan_desc"),
                  font=("Segoe UI", 9), fg="#94a3b8", bg="#131e32"), "scan_desc").pack(anchor="w", pady=(2, 6))
 
@@ -2634,6 +2646,13 @@ class ToyotaStudioApp(tk.Tk):
         dlg.grab_set()
         dlg.focus_set()
 
+    def _is_ready_for_logging(self, state=None) -> bool:
+        """Return True when hardware telemetry is online (K-Line or CAN) and ready to log."""
+        cur = getattr(self, "connection_state", None) if state is None else state
+        return bool(self.worker and self.worker.is_alive()) and cur not in (
+            None, "", "CONNECTING", "PROBING", "RECONNECTING", "DISCONNECTED"
+        )
+
     def _start_logging_session(self):
         """Start CSV logging for the active worker and update UI controls."""
         if not self.worker or not self.worker.is_alive() or self.worker.is_logging:
@@ -2655,9 +2674,7 @@ class ToyotaStudioApp(tk.Tk):
         always_log = bool(getattr(self, "always_log_var", None) and self.always_log_var.get())
         set_app_pref("always_log_when_connected", always_log)
         log.info("Always log when connected set to %s", always_log)
-        if (always_log and self.worker and self.worker.is_alive()
-                and not self.worker.is_logging
-                and getattr(self, "connection_state", None) in ("CONNECTED", "HARDWARE")):
+        if always_log and not getattr(self.worker, "is_logging", False) and self._is_ready_for_logging():
             self._start_logging_session()
 
     def toggle_logging(self):
@@ -2667,7 +2684,7 @@ class ToyotaStudioApp(tk.Tk):
             return
 
         if not self.worker.is_logging:
-            if getattr(self, "connection_state", None) in (None, "", "CONNECTING", "PROBING", "DISCONNECTED"):
+            if not self._is_ready_for_logging():
                 messagebox.showinfo("Info" if get_language() == "en" else "Πληροφορία", t("log_need_connection"))
                 return
             self._start_logging_session()
@@ -2706,7 +2723,7 @@ class ToyotaStudioApp(tk.Tk):
                 else:
                     hint = t("status_probe_hint") if (mode == "HARDWARE" and getattr(self, "_probe_hint_pending", False)) else ""
                     self.lbl_status_msg.configure(text=t("status_connected", mode=mode) + hint)
-                    if (mode in ("CONNECTED", "HARDWARE")
+                    if (self._is_ready_for_logging(mode)
                             and getattr(self, "always_log_var", None) and self.always_log_var.get()):
                         self._start_logging_session()
             elif "capabilities" in msg:
@@ -4336,6 +4353,18 @@ class ToyotaStudioApp(tk.Tk):
             )
             return
 
+        xh_ok, _xh_conn = self._refresh_xhorse_badge_ui()
+        if not xh_ok:
+            msg = t("cable_drv_missing_m")
+            self.lbl_status_msg.configure(text=t("xh_missing"))
+            messagebox.showwarning(t("xh_title"), msg)
+            return
+
+        if not _xh_conn:
+            if not messagebox.askyesno(t("cable_not_conn_t"), t("cable_not_conn_confirm_m")):
+                self.lbl_status_msg.configure(text=f"{t('cable_not_conn_t')} ({t('cable_conn_no')})")
+                return
+
         if hasattr(self, "btn_scan_cable"):
             self.btn_scan_cable.configure(state=tk.DISABLED)
         self.lbl_status_msg.configure(text=t("cable_scanning"))
@@ -4346,7 +4375,7 @@ class ToyotaStudioApp(tk.Tk):
             def done():
                 if hasattr(self, "btn_scan_cable") and self.btn_scan_cable.winfo_exists():
                     self.btn_scan_cable.configure(state=tk.NORMAL)
-                self.refresh_driver_status()
+                self._refresh_xhorse_badge_ui()
                 if info.get("live_ok"):
                     self.render_cable_info(info)
                     fw = info.get("firmware_version") or info.get("device_name") or "J2534"
@@ -4376,15 +4405,17 @@ class ToyotaStudioApp(tk.Tk):
                 self.after(0, done)
             threading.Thread(target=worker, daemon=True).start()
 
-    def _update_adapter_status_ui(self):
-        """Refresh driver and physical cable Connected/Not connected badges."""
+    def _is_adapter_session_online(self):
         active_conn = (
             bool(self.worker and self.worker.is_alive())
             and getattr(self, "connection_state", None) not in (None, "", "DISCONNECTED", "CONNECTING")
         )
-        sel_type = getattr(self, "selected_adapter_type", None)
+        return active_conn, getattr(self, "selected_adapter_type", None)
 
-        xh_ok, xh_path, xh_msg = check_xhorse_driver()
+    def _refresh_xhorse_badge_ui(self):
+        """Synchronously refresh Xhorse driver & FTDI/VCP Registry status (<1 ms)."""
+        active_conn, sel_type = self._is_adapter_session_online()
+        xh_ok, _xh_path, _xh_msg = check_xhorse_driver()
         xh_conn = is_xhorse_cable_connected() or (active_conn and sel_type == ADAPTER_XHORSE)
         if hasattr(self, "lbl_xh_status"):
             self.lbl_xh_status.configure(text=t("xh_ok") if xh_ok else t("xh_missing"),
@@ -4392,8 +4423,12 @@ class ToyotaStudioApp(tk.Tk):
         if hasattr(self, "lbl_xh_conn"):
             self.lbl_xh_conn.configure(text=t("cable_conn_ok") if xh_conn else t("cable_conn_no"),
                                        fg="#34d399" if xh_conn else "#f87171")
+        return xh_ok, xh_conn
 
-        pd_ok, pd_pkg, pd_dev, pd_msg = check_panda_driver()
+    def _apply_panda_status_ui(self, pd_tuple):
+        """Apply Panda status tuple to Settings card labels on main thread."""
+        pd_ok, pd_pkg, pd_dev, _pd_msg = pd_tuple
+        active_conn, sel_type = self._is_adapter_session_online()
         pd_conn = bool(pd_dev) or (active_conn and sel_type == ADAPTER_PANDA)
         if hasattr(self, "lbl_pd_status"):
             self.lbl_pd_status.configure(text=t("pd_ok") if pd_ok else (t("pd_pkg") if pd_pkg else t("pd_missing")),
@@ -4401,6 +4436,27 @@ class ToyotaStudioApp(tk.Tk):
         if hasattr(self, "lbl_pd_conn"):
             self.lbl_pd_conn.configure(text=t("cable_conn_ok") if pd_conn else t("cable_conn_no"),
                                        fg="#34d399" if pd_conn else "#f87171")
+
+    def _probe_panda_async(self):
+        """Probe Comma Panda USB PnP status off the Tk thread."""
+        if getattr(self, "_panda_probe_inflight", False):
+            return
+        self._panda_probe_inflight = True
+
+        def worker():
+            try:
+                res = check_panda_driver(probe_usb=True)
+            finally:
+                self._panda_probe_inflight = False
+            self.call_in_main(lambda r=res: self._apply_panda_status_ui(r))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _update_adapter_status_ui(self):
+        """Refresh driver and cable badges without blocking the Tk thread."""
+        self._refresh_xhorse_badge_ui()
+        self._apply_panda_status_ui(check_panda_driver(probe_usb=False))
+        self._probe_panda_async()
 
     def refresh_driver_status(self):
         self._update_adapter_status_ui()

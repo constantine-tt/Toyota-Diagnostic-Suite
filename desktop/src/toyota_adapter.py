@@ -445,7 +445,7 @@ def install_xhorse_driver() -> Tuple[bool, str]:
         return False, f"Σφάλμα κατά την εκτέλεση του installer: {e}"
 
 
-def check_panda_driver() -> Tuple[bool, bool, bool, str]:
+def check_panda_driver(probe_usb: bool = True) -> Tuple[bool, bool, bool, str]:
     """
     Ελέγχει αν το Comma Panda υποστηρίζεται στο σύστημα:
     Επιστρέφει: (ready: bool, package_ok: bool, device_plugged: bool, message: str)
@@ -455,13 +455,14 @@ def check_panda_driver() -> Tuple[bool, bool, bool, str]:
 
     # 2. Έλεγχος USB Device παρουσίας (VID 0x381a ή 0xbbaa)
     device_plugged = False
-    try:
-        cmd = 'powershell "Get-PnpDevice | Where-Object { $_.InstanceId -like \'*VID_381A*\' -or $_.InstanceId -like \'*VID_BBAA*\' } | Select-Object -ExpandProperty Status"'
-        res = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=5)
-        if "OK" in res.stdout or "Error" in res.stdout or "Degraded" in res.stdout:
-            device_plugged = True
-    except Exception:
-        pass
+    if probe_usb:
+        try:
+            cmd = 'powershell "Get-PnpDevice | Where-Object { $_.InstanceId -like \'*VID_381A*\' -or $_.InstanceId -like \'*VID_BBAA*\' } | Select-Object -ExpandProperty Status"'
+            res = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=5)
+            if "OK" in res.stdout or "Error" in res.stdout or "Degraded" in res.stdout:
+                device_plugged = True
+        except Exception:
+            pass
 
     if package_ok and device_plugged:
         return True, True, True, "Το Comma Panda είναι συνδεδεμένο και έτοιμο."
@@ -476,7 +477,14 @@ def check_panda_driver() -> Tuple[bool, bool, bool, str]:
 def install_panda_driver() -> Tuple[bool, str]:
     """
     Εγκαθιστά τη βιβλιοθήκη panda & libusb μέσω pip για Python.
+    Στο πακεταρισμένο EXE δεν εκτελεί sys.executable (θα άνοιγε 2ο παράθυρο).
     """
+    if getattr(sys, "frozen", False):
+        return False, (
+            "Η αυτόματη εγκατάσταση pip δεν υποστηρίζεται μέσα από το πακεταρισμένο EXE.\n\n"
+            "Για Comma Panda, εγκαταστήστε το WinUSB driver (μέσω Zadig) ή τρέξτε από Python περιβάλλον:\n"
+            "pip install panda libusb"
+        )
     try:
         cmd = [sys.executable, "-m", "pip", "install", "panda", "libusb"]
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=120)

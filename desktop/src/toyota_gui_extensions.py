@@ -731,22 +731,30 @@ class VehicleManagerDialog(tk.Toplevel):
 
         self.refresh_list()
 
-    def refresh_list(self, select_vid: Optional[str] = None):
+    def _refresh_listbox_only(self, select_vid: Optional[str] = None) -> None:
+        """Repopulate left vehicle list without overwriting pending edits in the form."""
         self.lst_vehicles.delete(0, tk.END)
         active_id = self.registry.active_id
         target_id = select_vid or active_id
         vehicles = self.registry.get_all()
-        if not vehicles:
-            self.on_new_vehicle()
-            return
         for v in vehicles:
             star = "⭐ " if v["id"] == active_id else "   "
             self.lst_vehicles.insert(tk.END, f"{star}{v['name']}")
-
-        # Select requested or active vehicle
         for i, v in enumerate(vehicles):
             if v["id"] == target_id:
                 self.lst_vehicles.selection_set(i)
+                break
+
+    def refresh_list(self, select_vid: Optional[str] = None):
+        vehicles = self.registry.get_all()
+        if not vehicles:
+            self.lst_vehicles.delete(0, tk.END)
+            self.on_new_vehicle()
+            return
+        target_id = select_vid or self.registry.active_id
+        self._refresh_listbox_only(select_vid=target_id)
+        for v in vehicles:
+            if v["id"] == target_id:
                 self.load_vehicle_into_form(v)
                 break
 
@@ -775,7 +783,7 @@ class VehicleManagerDialog(tk.Toplevel):
         self.registry.add_or_update(existing)
         self._loaded_name = new_name
         self._sync_save_name_btn()
-        self.refresh_list(select_vid=vid)
+        self._refresh_listbox_only(select_vid=vid)
         if vid == self.registry.active_id and self.on_vehicle_changed:
             self.on_vehicle_changed(self.registry.get_active())
 

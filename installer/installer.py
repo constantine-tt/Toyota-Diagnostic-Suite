@@ -9,10 +9,12 @@ Supports Bilingual UI: English (Primary / Default) and Greek (Secondary).
 
 import sys
 import os
+import json
 import shutil
 import zipfile
 import threading
 import subprocess
+from datetime import datetime
 import winreg
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
@@ -482,9 +484,11 @@ class InstallerApp(tk.Tk):
             os.makedirs(target_dir, exist_ok=True)
 
             # Ensure all required directories
-            for sub in ("logs", "reports", "gps", "tests", "templates", "xhorse_driver"):
+            suite_dirs = ["logs", "reports", "gps", "tests", "templates", "xhorse_driver"]
+            for sub in suite_dirs:
                 os.makedirs(os.path.join(target_dir, sub), exist_ok=True)
 
+            installed_rel_files = []
             self.update_ui(15, self.t("status_extracting"))
             payload = self.payload_zip
             if payload and os.path.exists(payload):
@@ -493,8 +497,11 @@ class InstallerApp(tk.Tk):
                     for idx, member in enumerate(zf.namelist()):
                         norm_m = member.replace("\\", "/").lstrip("/")
                         if norm_m == "templates/vehicle_profile.json" and os.path.exists(os.path.join(target_dir, member)):
+                            installed_rel_files.append(norm_m)
                             continue
                         _safe_extract_member(zf, member, target_dir)
+                        if norm_m and not norm_m.endswith("/"):
+                            installed_rel_files.append(norm_m)
                         if idx % 10 == 0:
                             pct = 15 + int((idx / max(total_files, 1)) * 55)
                             self.update_ui(pct, self.t("status_extract_file", name=os.path.basename(member)))
@@ -509,8 +516,13 @@ class InstallerApp(tk.Tk):
                         d = os.path.join(target_dir, f)
                         if os.path.isdir(s):
                             shutil.copytree(s, d, dirs_exist_ok=True)
+                            for root, _, files in os.walk(d):
+                                for fn in files:
+                                    rel = os.path.relpath(os.path.join(root, fn), target_dir).replace(os.sep, "/")
+                                    installed_rel_files.append(rel)
                         else:
                             shutil.copy2(s, d)
+                            installed_rel_files.append(f.replace(os.sep, "/"))
                         pct = 15 + int((idx / max(len(files_to_copy), 1)) * 55)
                         self.update_ui(pct, self.t("status_copying_file", name=f))
 
@@ -523,6 +535,19 @@ class InstallerApp(tk.Tk):
                 shutil.copy2(local_uninst, target_uninst)
             elif os.path.exists(r"C:\OBD\uninstall.exe") and not os.path.exists(target_uninst):
                 shutil.copy2(r"C:\OBD\uninstall.exe", target_uninst)
+            if os.path.exists(target_uninst) and "uninstall.exe" not in installed_rel_files:
+                installed_rel_files.append("uninstall.exe")
+
+            manifest = {
+                "version": 1,
+                "app": "Toyota Diagnostic Studio",
+                "installed_at": datetime.now().isoformat(timespec="seconds"),
+                "files": sorted(set(installed_rel_files + ["install_manifest.json"])),
+                "dirs": suite_dirs,
+            }
+            manifest_path = os.path.join(target_dir, "install_manifest.json")
+            with open(manifest_path, "w", encoding="utf-8") as mf:
+                json.dump(manifest, mf, indent=2, ensure_ascii=False)
 
             self.update_ui(75, self.t("status_registry"))
             if opts.get("registry", True):

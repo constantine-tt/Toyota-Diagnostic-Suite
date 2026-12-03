@@ -399,6 +399,14 @@ TRANSLATIONS = {
         "adap_refresh_btn": "🔄 Refresh",
         "cable_conn_ok": "🟢 Connected",
         "cable_conn_no": "🔴 Not connected",
+        "cable_drv_missing_m": "OBD driver (MVCI32.dll) is not installed.\n\nClick «⚡ 1-Click Install Driver» first.",
+        "cable_not_conn_t": "Cable Not Connected",
+        "cable_not_conn_m": "No OBD cable detected on USB.\n\nPlug your OBD cable into USB first, then try «🔎 Protocol Support Check» again.",
+        "cable_not_conn_confirm_m": (
+            "No FTDI/VCP USB cable port was detected in Windows Registry.\n\n"
+            "If your J2534 cable is already plugged in (using a non-VCP driver), click Yes to probe PassThru directly, "
+            "or No to cancel and connect the cable first."
+        ),
         "xh_title": "1. OBD",
         "xh_ok": "🟢 Installed",
         "xh_missing": "🔴 Not found",
@@ -457,6 +465,20 @@ TRANSLATIONS = {
         "gps_btn_dl": "📅 Download GPS (Today/Yesterday/etc.)...",
         "scan_title": "🔬 Advanced PID & DID Scanner (Toyota Mode 21 & Mode 22 UDS)",
         "scan_desc": "Brute-force discovery of proprietary parameters for the Engine ECU and Electric Power Steering (EPS).",
+        "scan_info_title": "What are Mode 01, Mode 21, Mode 22 & Mode 30?",
+        "scan_info_body": (
+            "• Mode 01 (Standard OBD-II Live Data):\n"
+            "  Universal SAE/ISO engine parameters (RPM, Speed, Coolant Temp, STFT/LTFT, MAF, Ignition Timing).\n"
+            "  Scanning A0–FF checks extended standard PIDs supported by your ECU.\n\n"
+            "• Mode 21 (Toyota Proprietary Data — K-Line / Older CAN):\n"
+            "  Manufacturer-specific Toyota/Lexus parameters not exposed in Mode 01 (e.g. battery/alternator state, "
+            "misfire counters, VVT angles, injector pulse widths, EPS data on K-Line ECUs).\n\n"
+            "• Mode 22 (UDS ReadDataByIdentifier — Newer CAN / EPS & EFI):\n"
+            "  Modern ISO 14229 (UDS) 2-byte Data Identifiers (DIDs) used by CAN-based Toyota ECUs (e.g. steering "
+            "torque/angle sensors, hybrid battery blocks, detailed actuator feedback).\n\n"
+            "• Mode 30 (Input/Output Active Control):\n"
+            "  Probes which live actuator test IDs (fan, fuel pump, VVT, injectors) the ECU accepts."
+        ),
         "scan_btn_21": "▶️ Scan Mode 21 PIDs (0x00-0x7F)",
         "scan_btn_22": "▶️ Scan Mode 22 DIDs (EPS & EFI)",
         "scan_btn_01_30": "▶️ Scan Mode 01 (A0-FF) & 30",
@@ -814,6 +836,14 @@ TRANSLATIONS = {
         "adap_refresh_btn": "🔄 Ανανέωση",
         "cable_conn_ok": "🟢 Connected",
         "cable_conn_no": "🔴 Not connected",
+        "cable_drv_missing_m": "Ο οδηγός OBD (MVCI32.dll) δεν είναι εγκατεστημένος.\n\nΠατήστε πρώτα «⚡ 1-Click Install Driver».",
+        "cable_not_conn_t": "Καλώδιο Μη Συνδεδεμένο",
+        "cable_not_conn_m": "Δεν εντοπίστηκε συνδεδεμένο καλώδιο OBD στο USB.\n\nΣυνδέστε πρώτα το καλώδιο OBD σε θύρα USB και δοκιμάστε ξανά το «🔎 Protocol Support Check».",
+        "cable_not_conn_confirm_m": (
+            "Δεν εντοπίστηκε θύρα USB FTDI/VCP στο Windows Registry.\n\n"
+            "Αν το καλώδιο J2534 είναι ήδη συνδεδεμένο (με άλλον driver), πατήστε «Ναι» για άμεσο έλεγχο PassThru, "
+            "ή «Όχι» για ακύρωση ώστε να το συνδέσετε πρώτα."
+        ),
         "xh_title": "1. OBD",
         "xh_ok": "🟢 Εγκατεστημένο",
         "xh_missing": "🔴 Δεν βρέθηκε",
@@ -872,6 +902,20 @@ TRANSLATIONS = {
         "gps_btn_dl": "📅 Αυτόνομη Λήψη GPS (Σήμερα/Χθες/κλπ)...",
         "scan_title": "🔬 Προηγμένη Σάρωση PIDs & DIDs (Toyota Mode 21 & Mode 22 UDS)",
         "scan_desc": "Brute-force ανακάλυψη ιδιοταγών παραμέτρων του εγκεφάλου κινητήρα και του ηλεκτρικού τιμονιού (EPS).",
+        "scan_info_title": "Τι είναι τα Mode 01, Mode 21, Mode 22 & Mode 30;",
+        "scan_info_body": (
+            "• Mode 01 (Τυπικά Δεδομένα OBD-II):\n"
+            "  Καθολικές παράμετροι SAE/ISO κινητήρα (Στροφές, Ταχύτητα, Θερμοκρασία, STFT/LTFT, MAF, Προπορεία).\n"
+            "  Η σάρωση A0–FF ελέγχει επιπλέον εκτεταμένα πρότυπα PIDs που υποστηρίζει η ECU.\n\n"
+            "• Mode 21 (Ιδιοταγείς Παράμετροι Toyota — K-Line / Παλαιότερα CAN):\n"
+            "  Εργοστασιακές τιμές Toyota/Lexus εκτός Mode 01 (π.χ. τάση/δυναμό, μετρητές misfire, γωνία VVT, "
+            "χρόνος ψεκασμού, δεδομένα EPS σε K-Line εγκεφάλους).\n\n"
+            "• Mode 22 (UDS ReadDataByIdentifier — Νεότερα CAN / EPS & EFI):\n"
+            "  Σύγχρονα 2-byte Data Identifiers (DIDs) κατά ISO 14229 για νεότερους CAN εγκεφάλους Toyota "
+            "(π.χ. αισθητήρες ροπής/γωνίας τιμονιού, στοιχεία μπαταρίας/υβριδικού συστήματος).\n\n"
+            "• Mode 30 (Ενεργοί Έλεγχοι / Active Tests):\n"
+            "  Ανιχνεύει ποια τεστ ενεργοποίησης (βεντιλατέρ, αντλία καυσίμου, VVT, μπεκ) δέχεται η ECU."
+        ),
         "scan_btn_21": "▶️ Σάρωση Mode 21 PIDs (0x00-0x7F)",
         "scan_btn_22": "▶️ Σάρωση Mode 22 DIDs (EPS & EFI)",
         "scan_btn_01_30": "▶️ Σάρωση Mode 01 (A0-FF) & 30",
