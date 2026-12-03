@@ -4,9 +4,9 @@
 
 ## Τρέχουσα Κατάσταση
 - **Repository**: `constantine-tt/Toyota-Diagnostic-Suite` (νέο public repo με καθαρό baseline από `v0.5.0`)
-- **Branch**: `dev` (τοπικές αλλαγές έτοιμες για commit/push)
+- **Branch**: `dev` (τελευταίο commit `b3c3ac7` στο `origin/dev`)
 - **App Version**: `0.5.0` (δεν αλλάζει χωρίς ρητό `"RELEASE"`)
-- **Δοκιμές**: **163** hardware-free unit tests OK (`desktop/tests/`, +4 νέα tests στο `test_gps_api.py`). Εκκρεμεί επιβεβαίωση στο αυτοκίνητο.
+- **Δοκιμές**: **166** hardware-free unit tests OK (`desktop/tests/`). Εκκρεμεί επιβεβαίωση στο αυτοκίνητο.
 
 ## Χάρτης Βασικών Αρχείων
 - `desktop/src/toyota_studio.py` — Κύριο desktop GUI app (`APP_VERSION`)
