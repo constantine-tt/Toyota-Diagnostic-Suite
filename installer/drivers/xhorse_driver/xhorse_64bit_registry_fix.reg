@@ -1,0 +1,41 @@
+Windows Registry Editor Version 5.00
+
+; Xhorse Mini VCI J2534 PassThru Registration for 64-bit Windows (x64)
+[HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\PassThruSupport.04.04\XHorse - MVCI]
+"Name"="XHorse - MVCI"
+"Vendor"="XHorse ELECTRONICS Co.,Ltd."
+"ConfigApplication"="C:\\Program Files (x86)\\XHorse Electronics\\MVCI Driver for TOYOTA TIS\\FirmwareUpdateTool.exe"
+"FunctionLibrary"="C:\\Program Files (x86)\\XHorse Electronics\\MVCI Driver for TOYOTA TIS\\MVCI32.dll"
+"APIVersion"="04.04"
+"ProductVersion"="1.1.0"
+"ProtocolsSupported"="J1850VPW:1, J1850PWM:1, CAN:1, ISO9141:1, ISO14230:1, ISO15765:1"
+"ISO9141"=dword:00000001
+"ISO14230"=dword:00000001
+"CAN"=dword:00000001
+"ISO15765"=dword:00000001
+"J1850VPW"=dword:00000001
+"J1850PWM"=dword:00000001
+"SCI_A_ENGINE"=dword:00000000
+"SCI_A_TRANS"=dword:00000000
+"SCI_B_ENGINE"=dword:00000000
+"SCI_B_TRANS"=dword:00000000
+
+; Fallback for 32-bit Windows (x86)
+[HKEY_LOCAL_MACHINE\SOFTWARE\PassThruSupport.04.04\XHorse - MVCI]
+"Name"="XHorse - MVCI"
+"Vendor"="XHorse ELECTRONICS Co.,Ltd."
+"ConfigApplication"="C:\\Program Files (x86)\\XHorse Electronics\\MVCI Driver for TOYOTA TIS\\FirmwareUpdateTool.exe"
+"FunctionLibrary"="C:\\Program Files (x86)\\XHorse Electronics\\MVCI Driver for TOYOTA TIS\\MVCI32.dll"
+"APIVersion"="04.04"
+"ProductVersion"="1.1.0"
+"ProtocolsSupported"="J1850VPW:1, J1850PWM:1, CAN:1, ISO9141:1, ISO14230:1, ISO15765:1"
+"ISO9141"=dword:00000001
+"ISO14230"=dword:00000001
+"CAN"=dword:00000001
+"ISO15765"=dword:00000001
+"J1850VPW"=dword:00000001
+"J1850PWM"=dword:00000001
+"SCI_A_ENGINE"=dword:00000000
+"SCI_A_TRANS"=dword:00000000
+"SCI_B_ENGINE"=dword:00000000
+"SCI_B_TRANS"=dword:00000000

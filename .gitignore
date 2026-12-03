@@ -1,0 +1,52 @@
+# --- Secrets & Environment ---
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# --- Personal Vehicle Profiles, GPS Tracks, Logs & Reports ---
+data/gps/
+data/logs/
+/logs/
+data/reports/
+data/tests/
+desktop/gps/
+/templates/
+/desktop/templates/
+/desktop/src/templates/
+data/templates/gps_api_config.json
+data/templates/vehicles_registry.json
+data/templates/cable_info.json
+data/templates/*.pdf
+
+# --- Toyota Catalog Database (excluded; auto-downloaded at runtime) ---
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.db
+desktop/catalog/
+
+# --- Built Executables, Installers, Archives & Shortcuts ---
+*.exe
+!installer/drivers/xhorse_driver/FirmwareUpdateTool.exe
+*.zip
+*.lnk
+cli/
+desktop/build_tmp/
+installer/build_tmp/
+build/
+dist/
+dist_dev/
+
+# --- Python / Go / IDE / OS ---
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+.DS_Store
+Thumbs.db

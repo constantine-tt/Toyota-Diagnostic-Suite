@@ -1,0 +1,35 @@
+{
+  "protocol": "ISO 9141-2 / K-Line / KWP2000 (Toyota VVT-i)",
+  "ecu_addresses": {
+    "EFI_ENGINE": "0xEA",
+    "EMPS_STEERING": "0x40",
+    "ABS_BRAKES": "0x28",
+    "SRS_AIRBAG": "0x58",
+    "IMMOBILISER": "0xA8"
+  },
+  "j2534_ioctls": {
+    "READ_VBATT": {"id": "0x03", "description": "Pin 16 OBD-II Direct Hardware Battery Voltage (mV)"},
+    "FIVE_BAUD_INIT": {"id": "0x04", "description": "5-Baud ISO 9141-2 Initialization Sequence"},
+    "CLEAR_RX_BUFFER": {"id": "0x07", "description": "Flush J2534 receive FIFO"}
+  },
+  "mode01_standard": {
+    "0x03": {"name": "Fuel System Status", "formula": "A", "unit": "bitfield"},
+    "0x04": {"name": "Calculated Engine Load", "formula": "A*100/255", "unit": "%"},
+    "0x05": {"name": "Engine Coolant Temperature", "formula": "A-40", "unit": "°C"},
+    "0x06": {"name": "Short Term Fuel Trim Bank 1", "formula": "(A-128)*100/128", "unit": "%"},
+    "0x07": {"name": "Long Term Fuel Trim Bank 1", "formula": "(A-128)*100/128", "unit": "%"},
+    "0x0C": {"name": "Engine RPM", "formula": "(A*256+B)/4", "unit": "RPM"},
+    "0x0D": {"name": "Vehicle Speed Sensor", "formula": "A", "unit": "km/h"},
+    "0x0E": {"name": "Ignition Timing Advance (Cyl 1)", "formula": "(A/2)-64", "unit": "°"},
+    "0x10": {"name": "Mass Air Flow Rate", "formula": "(A*256+B)/100", "unit": "g/s"},
+    "0x11": {"name": "Throttle Position Sensor", "formula": "A*100/255", "unit": "%"},
+    "0x42": {"name": "Control Module Voltage", "formula": "(A*256+B)/1000", "unit": "V"}
+  },
+  "mode21_toyota_enhanced": {
+    "0x01": {"name": "VVT Actual & Target Angle", "formula": "A-64, B-64", "unit": "°"},
+    "0x08": {"name": "Total Knock Retard", "formula": "A/2", "unit": "°"},
+    "0x14": {"name": "Injector Pulse Width Average", "formula": "(A*256+B)/1000", "unit": "ms"},
+    "0x24": {"name": "Target Air/Fuel Ratio", "formula": "(A*256+B)/1000", "unit": "λ"},
+    "0x60": {"name": "Battery Voltage", "formula": "(A*256+B)/1000", "unit": "V"}
+  }
+}

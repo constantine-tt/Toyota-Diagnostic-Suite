@@ -1,0 +1,19 @@
+Toyota Diagnostic Suite
+Copyright (c) 2026 tsavman
+
+The MIT License in LICENSE applies to the original code of this project only
+(desktop/, installer/installer.py, installer/uninstaller.py, the launchers and
+data/templates/).
+
+Third-party material is not covered by that license and remains under its
+owners' terms:
+
+- installer/drivers/xhorse_driver/: Xhorse Mini VCI J2534 driver, firmware
+  tool and FTDI USB drivers, property of XHorse Electronics and Future
+  Technology Devices International.
+- Toyota and Lexus names and logos (desktop/assets/): trademarks of Toyota
+  Motor Corporation. This project is not affiliated with or endorsed by Toyota.
+- catalog.sqlite: diagnostic catalog from
+  https://github.com/kaikozlov/toyota-diagnostics, derived from Toyota
+  diagnostic reference data. It is not distributed with this project; the
+  application downloads it from that repository on request.

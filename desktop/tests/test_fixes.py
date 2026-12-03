@@ -1,0 +1,768 @@
+"""Regression tests for CAN ISO-TP, Mode 22 DID matching, customizations, analyzer, and studio CAN DTCs."""
+
+import os
+import tempfile
+import threading
+import unittest
+from unittest import mock
+
+from fake_j2534 import FakeJ2534
+
+import toyota_analyzer
+import toyota_can
+import toyota_customize
+import toyota_enhanced
+import toyota_probe
+import toyota_studio
+import toyota_updater
+from toyota_adapter import BaseAdapter, CAN_PROTOCOL, PandaAdapter
+
+
+class FakeCanAdapter(BaseAdapter):
+    def __init__(self, rx_frames=None):
+        super().__init__("fake_can")
+        self.active_protocol = CAN_PROTOCOL
+        self.connected = True
+        self.sent = []
+        self.rx_frames = list(rx_frames or [])
+
+    def connect(self, protocol_str="AUTO"):
+        return True, "ok"
+
+    def disconnect(self):
+        self.connected = False
+
+    def send(self, data, target_addr=0x7E0):
+        self.sent.append((target_addr, bytes(data)))
+        return True
+
+    def recv_with_id(self, timeout_ms=200, rx_id=None):
+        for i, (aid, payload) in enumerate(self.rx_frames):
+            if rx_id is None or aid == rx_id:
+                return self.rx_frames.pop(i)
+        return None
+
+
+class SoftwareIsoTpTests(unittest.TestCase):
+    def test_panda_preserves_batched_frames_for_segmented_and_other_ecu_replies(self):
+        ad = PandaAdapter()
+        ad.connected = True
+        ad.panda = mock.Mock()
+        payload = bytes(range(20))
+        ad.panda.can_recv.side_effect = [
+            [(0x7E8, b"\x10\x14" + payload[:6], 0)],
+            [(0x7B8, 0, b"other", 0), (0x7E8, b"\x21" + payload[6:13], 0),
+             (0x7E8, b"\x22" + payload[13:], 0)],
+        ]
+        self.assertEqual(toyota_can.ToyotaCANClient(ad).recv_raw_isotp(0x7E8), payload)
+        self.assertEqual(ad.recv_with_id(), (0x7B8, b"other"))
+        self.assertEqual(ad.panda.can_recv.call_count, 2)
+
+    def test_stray_consecutive_frame_before_first_frame_is_ignored(self):
+        ad = FakeCanAdapter([
+            (0x7E8, bytes([0x21, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF, 0x00])),
+            (0x7E8, bytes([0x03, 0x62, 0xF1, 0x90, 0xAA, 0xAA, 0xAA, 0xAA])),
+        ])
+        client = toyota_can.ToyotaCANClient(ad)
+        self.assertEqual(client.recv_raw_isotp(0x7E8, timeout_ms=200), bytes([0x62, 0xF1, 0x90]))
+
+    def test_send_aborts_on_flow_control_overflow(self):
+        ad = FakeCanAdapter([
+            (0x7E8, bytes([0x32, 0x00, 0x00, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA])),
+        ])
+        client = toyota_can.ToyotaCANClient(ad)
+        self.assertFalse(client.send_raw_isotp(0x7E0, bytes(range(12))))
+        self.assertEqual(len(ad.sent), 1)  # Only FF sent, aborted on FC overflow
+
+    def test_send_waits_for_cts_after_fc_wait(self):
+        ad = FakeCanAdapter([
+            (0x7E8, bytes([0x31, 0x00, 0x00, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA])),
+            (0x7E8, bytes([0x30, 0x00, 0x00, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA])),
+        ])
+        client = toyota_can.ToyotaCANClient(ad)
+        self.assertTrue(client.send_raw_isotp(0x7E0, bytes(range(10))))
+        self.assertEqual(len(ad.sent), 2)  # FF + 1 CF
+
+
+class CustomizeWriteTests(unittest.TestCase):
+    class FakeCan:
+        def __init__(self, payloads):
+            self.payloads = list(payloads)
+
+        def read_did(self, tx_id, did):
+            return self.payloads.pop(0)
+
+        def write_did(self, tx_id, did, payload):
+            return True
+
+    def test_write_fails_when_readback_mismatches(self):
+        mgr = toyota_customize.CustomizeManager.__new__(toyota_customize.CustomizeManager)
+        item = {
+            "write_did": 0x1001,
+            "current_bit_start": 7,
+            "current_bit_end": 7,
+            "write_bit_start": 7,
+            "write_bit_end": 7,
+            "merge_mode": 0,
+        }
+        client = self.FakeCan([b"\x00", b"\x00"])  # ECU reverted bit back to 0
+        ok, _msg = mgr.write_item_value(client, 0x750, item, 1)
+        self.assertFalse(ok)
+
+    def test_write_verification_requires_a_matching_current_value(self):
+        mgr = toyota_customize.CustomizeManager.__new__(toyota_customize.CustomizeManager)
+        item = dict(write_did=4097, current_bit_start=7, current_bit_end=7,
+                    write_bit_start=6, write_bit_end=6)
+        for readback, expected in ((None, None), (b"", None), (b"\x03", True), (b"\x02", False)):
+            with self.subTest(readback=readback):
+                client = self.FakeCan([b"\x02", readback])
+                ok, _ = mgr.write_item_value(client, 0x750, item, 1)
+                self.assertIs(ok, expected)
+
+    def test_write_handles_malformed_verify_payload_without_raising(self):
+        mgr = toyota_customize.CustomizeManager.__new__(toyota_customize.CustomizeManager)
+        item = {
+            "write_did": 0x1001,
+            "current_bit_start": 15,
+            "current_bit_end": 15,
+            "write_bit_start": 7,
+            "write_bit_end": 7,
+            "merge_mode": 0,
+        }
+        client = self.FakeCan([b"\x00\x00", b"\x01"])  # 1-byte verify payload too short for bit 15
+        ok, _msg = mgr.write_item_value(client, 0x750, item, 1)
+        self.assertFalse(ok)
+
+
+class Mode22AndProbeTests(unittest.TestCase):
+    def test_query_mode22_rejects_mismatched_did_lo(self):
+        # Response is for DID 0xF101 while requesting 0xF190
+        j = FakeJ2534([[0x48, 0x6B, 0x10, 0x62, 0xF1, 0x01, 0xAA]])
+        with mock.patch.object(toyota_enhanced, "get_active_enhanced_config", return_value={"efi_addr": 0x10, "proto_id": 3}):
+            self.assertIsNone(toyota_enhanced.query_mode22(j, 1, 0xF1, 0x90))
+
+    def test_query_mode22_returns_payload_on_exact_did_match(self):
+        j = FakeJ2534([[0x48, 0x6B, 0x10, 0x62, 0xF1, 0x90, 0x4A, 0x54]])
+        with mock.patch.object(toyota_enhanced, "get_active_enhanced_config", return_value={"efi_addr": 0x10, "proto_id": 3}):
+            self.assertEqual(toyota_enhanced.query_mode22(j, 1, 0xF1, 0x90), [0x4A, 0x54])
+
+    def test_probe_rejects_negative_response_containing_0x62_byte(self):
+        # 7F 22 62 must NOT count as Mode 22 supported
+        self.assertIsNone(toyota_probe.match_kline_response([0x48, 0x6B, 0x40, 0x7F, 0x22, 0x62], 0x62, [0x0C, 0x01]))
+
+
+class AnalyzerTests(unittest.TestCase):
+    def test_engine_off_resting_voltage_is_not_flagged_as_sag(self):
+        records = [
+            {"timestamp": "2026-11-28 10:00:00.000", "ecu_volt": 12.4, "rpm": 0, "gps_volt": None, "v_harness_drop": None},
+            {"timestamp": "2026-11-28 10:00:01.000", "ecu_volt": 14.1, "rpm": 800, "gps_volt": None, "v_harness_drop": None},
+        ]
+        elec = toyota_analyzer.analyze_electrical(records)
+        self.assertEqual(elec["sag_count"], 0)
+
+    def test_running_voltage_drop_is_flagged_as_sag(self):
+        records = [
+            {"timestamp": "2026-11-28 10:00:00.000", "ecu_volt": 11.8, "rpm": 650, "gps_volt": None, "v_harness_drop": None},
+        ]
+        elec = toyota_analyzer.analyze_electrical(records)
+        self.assertEqual(elec["sag_count"], 1)
+
+    def test_parse_timestamp_dotted_european_format(self):
+        dt = toyota_analyzer.parse_timestamp("28.11.2026 14:05:09")
+        self.assertIsNotNone(dt)
+        self.assertEqual((dt.year, dt.month, dt.day), (2026, 11, 28))
+
+    def test_html_report_escapes_vehicle_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log_dir = os.path.join(tmp, "logs")
+            os.makedirs(log_dir)
+            csv_path = os.path.join(log_dir, "test_run.csv")
+            records = [{
+                "idx": 0, "timestamp": "2026-11-28 10:00:00.000", "epoch": 1.0,
+                "ecu_volt": 14.1, "rpm": 800, "speed_kmh": 0, "load_pct": 20.0,
+                "tps_pct": 12.0, "coolant_c": 88, "stft_pct": 1.0, "ltft_pct": 0.5,
+                "total_trim": 1.5, "maf_gs": 2.2, "ign_adv": 10.0, "fuel_sys": 2,
+            }]
+            elec = toyota_analyzer.analyze_electrical(records)
+            fuel = toyota_analyzer.analyze_fuel_and_timing(records)
+            with mock.patch.object(toyota_analyzer, "_resolve_analyzer_data_dir", return_value=tmp):
+                out_html = toyota_analyzer.generate_html_report(
+                    csv_path, records, elec, fuel, vehicle_name='<script>alert(1)</script>', lang="en"
+                )
+            with open(out_html, encoding="utf-8") as f:
+                content = f.read()
+            self.assertNotIn("<script>alert(1)</script>", content)
+            self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", content)
+
+
+class StudioCanDtcAndUpdaterTests(unittest.TestCase):
+    def test_scan_can_dtcs_parses_obd_and_uds(self):
+        ad = FakeCanAdapter([
+            (0x7E8, bytes([0x04, 0x43, 0x01, 0x01, 0x71, 0xAA, 0xAA, 0xAA])),  # Engine P0171
+            (0x7E8, bytes([0x02, 0x47, 0x00, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA])),
+            (0x7E8, bytes([0x03, 0x59, 0x02, 0xFF, 0xAA, 0xAA, 0xAA, 0xAA])),
+            (0x7B9, bytes([0x07, 0x59, 0x02, 0xFF, 0x55, 0x71, 0x00, 0x2F])),  # EMPS C1571
+        ])
+        client = toyota_can.ToyotaCANClient(ad)
+        app_stub = toyota_studio.ToyotaStudioApp.__new__(toyota_studio.ToyotaStudioApp)
+        res = app_stub._scan_can_dtcs(client)
+        self.assertEqual(res["EFI"], ["P0171"])
+        self.assertEqual(res["EMPS"], ["C1571"])
+        self.assertIsNone(res["ABS"])
+
+    def test_can_obd_count_controls_confirmed_and_pending_codes(self):
+        app = toyota_studio.ToyotaStudioApp.__new__(toyota_studio.ToyotaStudioApp)
+        for service in (3, 7):
+            for body, expected in (("00", []), ("02 01 71 03 00 04 20", ["P0171", "P0300"]),
+                                   ("02 01 71", None), ("", None)):
+                with self.subTest(service=service, body=body):
+                    client = mock.Mock()
+                    client.send_raw_isotp.side_effect = lambda addr, data: data == bytes([service])
+                    client.recv_raw_isotp.return_value = bytes([service + 0x40]) + bytes.fromhex(body)
+                    self.assertEqual(app._scan_can_dtcs(client)["EFI"], expected)
+
+    def test_clear_tracks_matching_ack_rejection_pending_and_silence(self):
+        app = toyota_studio.ToyotaStudioApp.__new__(toyota_studio.ToyotaStudioApp)
+        client = mock.Mock()
+        client.recv_raw_isotp.side_effect = [b"\x44", None, b"\x7f\x14\x22", b"\x7f\x14\x78",
+                                             b"\x54", b"\x44", None]
+        results = {"IMMOBILISER": "skipped"}
+        app._clear_can_dtcs(client, results)
+        self.assertEqual(results, {"ENGINE": "ack", "EMPS": "rejected", "ABS": "ack",
+                                   "SRS": "unconfirmed", "IMMOBILISER": "skipped"})
+
+    def test_failed_clear_keeps_scan_results_and_warns(self):
+        app = mock.Mock()
+        with mock.patch.object(toyota_studio.messagebox, "showwarning") as warn:
+            toyota_studio.ToyotaStudioApp.finish_dtc_clear(app, {"ENGINE": "unconfirmed"})
+        warn.assert_called_once()
+        self.assertIn("0/1", warn.call_args.args[1])
+        self.assertEqual(app.tree_dtc.mock_calls, [])
+        self.assertEqual(app.ecu_cards.mock_calls, [])
+
+    def test_desktop_kline_clear_reports_fastinit_results_after_reconnect_error(self):
+        app = mock.Mock()
+        app._check_diag_busy.return_value = False
+        worker = app.worker
+        worker.lock = threading.Lock()
+        worker.can_client = None
+        worker.running = True
+        worker.paused = False
+        worker._external_dev_users = 0
+        worker._connect_kline_channel.side_effect = OSError("disconnected")
+
+        def fast_clear(drv, dev, ecu, addr, **kwargs):
+            if ecu == "ABS":
+                kwargs["on_rejection"](0x22)
+            return ecu == "EMPS"
+
+        with mock.patch.object(toyota_studio.messagebox, "askyesno", return_value=True), \
+                mock.patch.object(toyota_studio.threading, "Thread") as thread, \
+                mock.patch.object(toyota_studio, "send_raw_command", return_value=None), \
+                mock.patch.object(toyota_studio, "clear_fastinit_ecu", side_effect=fast_clear), \
+                mock.patch.object(toyota_studio.time, "sleep"), \
+                mock.patch.object(toyota_studio.log, "exception"):
+            toyota_studio.ToyotaStudioApp.on_run_dtc_clear(app)
+            thread.call_args.kwargs["target"]()
+        app.call_in_main.assert_called_once_with(app.finish_dtc_clear, {
+            "ENGINE": "unconfirmed", "EMPS": "ack", "ABS": "rejected",
+            "SRS": "unconfirmed", "IMMOBILISER": "unconfirmed",
+        })
+        self.assertFalse(worker.paused)
+        self.assertEqual(worker._external_dev_users, 0)
+
+    def test_self_update_batch_has_bounded_retries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dl = os.path.join(tmp, "Toyota.Diagnostic.Studio.exe")
+            with open(dl, "wb") as f:
+                f.write(b"MZ")
+            with mock.patch.object(toyota_updater.sys, "frozen", True, create=True), \
+                    mock.patch.object(toyota_updater.tempfile, "gettempdir", return_value=tmp), \
+                    mock.patch.object(toyota_updater.subprocess, "Popen") as popen:
+                ok, mode = toyota_updater.launch_downloaded_update(dl, os.path.join(tmp, "cur.exe"))
+            self.assertTrue(ok)
+            self.assertEqual(mode, "portable")
+            popen.assert_called_once()
+            with open(os.path.join(tmp, "toyota_self_update.bat"), encoding="utf-8") as f:
+                bat = f.read()
+            self.assertIn("geq 15 goto FAIL", bat)
+
+
+class StudioLogFixRegressionTests(unittest.TestCase):
+    def test_connect_kline_resets_device_on_ret_7_and_20(self):
+        import ctypes
+        from fake_j2534 import FakeJ2534
+
+        class WedgeFake(FakeJ2534):
+            def __init__(self):
+                super().__init__()
+                self.connect_calls = 0
+                self.opens = 0
+                self.closes = []
+
+            def PassThruOpen(self, _name, dev_ref):
+                self.opens += 1
+                dev_ref._obj.value = 100 + self.opens
+                return 0
+
+            def PassThruClose(self, dev_id):
+                self.closes.append(dev_id.value)
+                return 0
+
+            def PassThruConnect(self, dev_id, proto, flags, baud, ch_ref):
+                self.connect_calls += 1
+                if self.connect_calls == 1:
+                    return 20  # ERR_CHANNEL_IN_USE on initial handle
+                if dev_id.value == 101 and self.connect_calls <= 3:
+                    return 7   # ERR_FAILED on first reset handle until attempt 2 resets again
+                ch_ref._obj.value = 55
+                return 0
+
+            def PassThruIoctl(self, ch_id, ioctl_id, *args):
+                if ioctl_id == toyota_studio.FIVE_BAUD_INIT:
+                    out = ctypes.cast(args[1], ctypes.POINTER(toyota_studio.SBYTE_ARRAY)).contents
+                    out.BytePtr[0], out.BytePtr[1] = 0x08, 0x08
+                    return 0
+                return 0
+
+        fake = WedgeFake()
+        worker = toyota_studio.TelemetryWorker(data_queue=mock.Mock())
+        worker.dev_id = ctypes.c_ulong(1)
+        self.assertGreaterEqual(worker.KLINE_INIT_IDLE_S, 5.5)
+
+        with mock.patch.object(toyota_studio.time, "sleep"):
+            ch, err = worker._connect_kline_channel(fake, worker.dev_id, attempts=2)
+
+        self.assertIsNone(err)
+        self.assertEqual(ch.value, 55)
+        self.assertEqual(fake.closes, [1, 101])
+        self.assertEqual(fake.opens, 2)
+        self.assertEqual(worker.dev_id.value, 102)
+
+    def test_open_studio_enhanced_session_reuses_live_iso9141_0x33_without_disconnect(self):
+        import ctypes
+        from fake_j2534 import FakeJ2534
+
+        class CloseTrackingFake(FakeJ2534):
+            def __init__(self):
+                super().__init__()
+                self.closed = []
+
+            def PassThruClose(self, dev_id):
+                self.closed.append(dev_id.value)
+                return 0
+
+        fake = CloseTrackingFake()
+        worker = toyota_studio.TelemetryWorker(data_queue=mock.Mock())
+        worker.j2534 = fake
+        worker.dev_id = ctypes.c_ulong(1)
+        worker.ch_id = ctypes.c_ulong(42)
+
+        cfg = {
+            "proto_id": toyota_studio.ISO9141,
+            "init_addr": 0x33,
+            "efi_addr": 0x10,
+            "emps_addr": 0x40,
+            "emps_proto_id": toyota_studio.ISO9141,
+            "emps_init_mode": "FIVE_BAUD",
+            "baud": 10400,
+        }
+        with mock.patch.object(toyota_studio, "get_active_enhanced_config", return_value=cfg):
+            with toyota_studio.open_studio_enhanced_session(worker, target="efi") as (drv, ch, addr, proto):
+                self.assertIs(drv, fake)
+                self.assertEqual(ch.value, 42)
+                self.assertEqual(addr, 0x6A)
+                self.assertEqual(proto, toyota_studio.ISO9141)
+                self.assertTrue(worker.paused)
+                self.assertFalse(worker.lock.locked())
+                self.assertEqual(worker._external_dev_users, 1)
+                # Calling stop() mid-session must not close handles underneath active test/scan
+                worker.stop()
+                self.assertEqual(fake.closed, [])
+                self.assertIsNotNone(worker.dev_id)
+
+        self.assertEqual(worker._external_dev_users, 0)
+        self.assertEqual(fake.disconnected, [42])
+        self.assertEqual(fake.closed, [1])
+        self.assertIsNone(worker.dev_id)
+        self.assertFalse(worker.paused)
+
+    def test_diag_ready_rejects_zero_dev_id_during_reconnecting(self):
+        import ctypes
+        app_stub = toyota_studio.ToyotaStudioApp.__new__(toyota_studio.ToyotaStudioApp)
+        app_stub._diag_busy = False
+        worker = toyota_studio.TelemetryWorker(data_queue=mock.Mock())
+        worker.dev_id = ctypes.c_ulong(0)
+        worker.j2534 = object()
+        worker.is_alive = lambda: True
+        app_stub.worker = worker
+        with mock.patch.object(toyota_studio.messagebox, "showinfo") as info_box:
+            self.assertFalse(app_stub._check_diag_ready())
+            info_box.assert_called_once()
+
+    def test_decode_obd_bitmap_and_mode01_mode30_scan(self):
+        import ctypes
+        import toyota_enhanced
+        from fake_j2534 import FakeJ2534
+
+        # 0xA0 bitmap with bits for 0xA1 (0x80...) and 0xC0 (...0x01)
+        self.assertEqual(toyota_enhanced.decode_obd_bitmap(0xA0, [0x80, 0x00, 0x00, 0x01]), [0xA1, 0xC0])
+
+        class ScanFake(FakeJ2534):
+            def __init__(self):
+                super().__init__()
+                self._rx = []
+                self.written_reqs = []
+
+            def PassThruWriteMsgs(self, ch_id, msg_ptr, num_ptr, timeout_ms):
+                msg = msg_ptr._obj
+                req = list(msg.Data[: msg.DataSize])
+                self.written_reqs.append(req)
+                # TX echo + ECU reply
+                if req == [0x68, 0x6A, 0xF1, 0x01, 0xA0]:
+                    self._rx = [(0x00, [0x48, 0x6B, 0x10, 0x41, 0xA0, 0x80, 0x00, 0x00, 0x00])]
+                elif req == [0x68, 0x6A, 0xF1, 0x01, 0xA1]:
+                    self._rx = [(0x00, [0x48, 0x6B, 0x10, 0x41, 0xA1, 0x12, 0x34])]
+                elif req == [0x68, 0x6A, 0xF1, 0x30, 0x00]:
+                    self._rx = [
+                        (0x02, [0x48]),
+                        (0x00, [0x48, 0x6B, 0x10, 0x70]),
+                    ]
+                else:
+                    self._rx = []
+                return 0
+
+            def PassThruReadMsgs(self, ch_id, msg_ptr, num_ptr, timeout_ms):
+                if not self._rx:
+                    num_ptr._obj.value = 0
+                    return 0x10
+                st, frame = self._rx.pop(0)
+                msg = msg_ptr._obj
+                msg.RxStatus = st
+                msg.DataSize = len(frame)
+                for i, b in enumerate(frame):
+                    msg.Data[i] = b
+                num_ptr._obj.value = 1
+                return 0
+
+        fake = ScanFake()
+        lines = []
+        with mock.patch.object(toyota_enhanced.time, "sleep"):
+            res = toyota_enhanced.scan_mode01_extended_and_mode30(
+                fake,
+                ctypes.c_ulong(1),
+                ecu_addr=0x6A,
+                protocol_id=toyota_enhanced.ISO9141,
+                pid_start=0xA0,
+                pid_end=0xA2,
+                progress_cb=lines.append,
+            )
+        self.assertEqual(res["bitmaps"][0xA0], [0xA1])
+        self.assertEqual(res["mode01"][0xA1], [0x12, 0x34])
+        # Unadvertised PID 0xA2 was skipped because bitmap 0xA0 only advertised 0xA1
+        self.assertNotIn([0x68, 0x6A, 0xF1, 0x01, 0xA2], fake.written_reqs)
+        self.assertTrue(any("[FOUND] Mode 01 PID 0xA1" in ln for ln in lines))
+        self.assertTrue(res["mode30"]["supported"])
+        self.assertEqual(res["mode30"]["raw"], [0x48, 0x6B, 0x10, 0x70])
+
+    def test_probe_respects_stop_fn_early_cancellation(self):
+        import ctypes
+        import toyota_probe
+        from fake_j2534 import FakeJ2534
+
+        fake = FakeJ2534()
+        calls = {"n": 0}
+
+        def _stop():
+            calls["n"] += 1
+            return calls["n"] >= 2
+
+        with mock.patch.object(toyota_probe.time, "sleep"):
+            res = toyota_probe.probe_vehicle_capabilities(fake, ctypes.c_ulong(1), wait_silence_sec=5.5, stop_fn=_stop)
+        self.assertIsNone(res["enhanced_protocol"])
+
+    def test_actuator_cmd_accepts_bare_0x70_ack_without_repeating_test_id(self):
+        import toyota_active_tests
+        from fake_j2534 import FakeJ2534
+
+        j_bare = FakeJ2534([[0x48, 0x6B, 0x10, 0x70]])
+        with mock.patch.object(toyota_active_tests, "log_test_result"):
+            self.assertTrue(toyota_active_tests.send_actuator_cmd(j_bare, 1, 0x6A, 0x08, 0x01))
+
+    def test_dtc_scan_captures_mode07_pending_and_returns_none_on_no_reply(self):
+        import ctypes
+        import toyota_dtc
+        from fake_j2534 import FakeJ2534
+
+        class DtcFake(FakeJ2534):
+            def __init__(self):
+                super().__init__()
+                self._rx = []
+
+            def PassThruWriteMsgs(self, ch_id, msg_ptr, num_ptr, timeout_ms):
+                msg = msg_ptr._obj
+                req = list(msg.Data[: msg.DataSize])
+                if req == [0x68, 0x6A, 0xF1, 0x07]:
+                    self._rx = [(0x00, [0x48, 0x6B, 0x10, 0x47, 0x01, 0x71, 0x00, 0x00])]
+                else:
+                    self._rx = []
+                return 0
+
+            def PassThruReadMsgs(self, ch_id, msg_ptr, num_ptr, timeout_ms):
+                if not self._rx:
+                    num_ptr._obj.value = 0
+                    return 0x10
+                st, frame = self._rx.pop(0)
+                msg = msg_ptr._obj
+                msg.RxStatus = st
+                msg.DataSize = len(frame)
+                for i, b in enumerate(frame):
+                    msg.Data[i] = b
+                num_ptr._obj.value = 1
+                return 0
+
+        fake = DtcFake()
+        self.assertEqual(toyota_dtc.ECU_TARGETS[0][1][0], 0x6A)
+        self.assertEqual(toyota_dtc.scan_single_ecu(fake, ctypes.c_ulong(1), "EFI", [0x6A, 0xEA]), ["P0171"])
+        self.assertIsNone(toyota_dtc.scan_single_ecu(fake, ctypes.c_ulong(1), "EMPS", [0x40, 0x29]))
+
+    def test_smart_voltage_reader_skips_kline_mode21_on_can_and_zero_handle(self):
+        import ctypes
+        import toyota_logger
+        from fake_j2534 import FakeJ2534
+
+        fake = FakeJ2534()
+        self.assertEqual(toyota_logger.read_vbatt(fake, ctypes.c_ulong(0), ctypes.c_ulong(0)), "")
+
+        with mock.patch.object(toyota_logger, "query_mode21_volt") as m21:
+            vr = toyota_logger.SmartVoltageReader(
+                fake, ctypes.c_ulong(1), ctypes.c_ulong(2),
+                read_m01_fn=lambda pid: [0x37, 0x14] if pid == 0x42 else None,
+                is_can=True,
+            )
+            self.assertEqual(vr.read(rpm=800), 14.1)
+            m21.assert_not_called()
+
+    def test_vehicle_registry_preserves_capabilities_and_infers_swapped_cc(self):
+        import toyota_vehicles
+
+        with tempfile.TemporaryDirectory() as tmp:
+            reg = toyota_vehicles.VehicleRegistry(os.path.join(tmp, "veh.json"))
+            vid = reg.add_or_update({"id": "v1", "name": "bluewolf", "engine": "4ZZ-FE / 1ZZ 1.8L"})
+            reg.set_active(vid)
+            reg.save_capabilities({"enhanced_protocol": "ISO9141", "mode30_supported": True})
+            reg.add_or_update({"id": "v1", "name": "bluewolf v2", "engine": "4ZZ-FE / 1ZZ 1.8L"})
+            self.assertTrue(reg.get_capabilities()["mode30_supported"])
+
+        self.assertEqual(toyota_vehicles.infer_engine_cc_from_text("4ZZ-FE / 1ZZ 1.8L"), 1794)
+        self.assertEqual(toyota_vehicles.infer_engine_cc_from_text("4ZZ-FE 1.8L swap"), 1800)
+
+    def test_kwp13_decodes_emps_c1571_without_count_byte(self):
+        import toyota_dtc
+        # Real log EMPS 0x32: 83 F0 32 53 55 71 -> payload [0x55, 0x71] = C1571
+        self.assertEqual(toyota_dtc.parse_kwp13_dtcs([0x55, 0x71]), ["C1571"])
+        # Classic count byte KWP 0x13: [0x01, 0x55, 0x71] = C1571
+        self.assertEqual(toyota_dtc.parse_kwp13_dtcs([0x01, 0x55, 0x71]), ["C1571"])
+
+    def test_mode30_bitmap_decoding_matches_e12(self):
+        import ctypes
+        import toyota_active_tests
+        import toyota_enhanced
+        from fake_j2534 import FakeJ2534
+
+        bitmap = [0xDC, 0x82, 0x00, 0x00]
+        self.assertEqual(
+            toyota_enhanced.decode_mode30_bitmap(bitmap),
+            [0x01, 0x02, 0x04, 0x05, 0x06, 0x09, 0x0F],
+        )
+
+        fake = FakeJ2534([
+            [0x48, 0x6B, 0x10, 0x70, 0x00, 0xDC, 0x82, 0x00, 0x00],
+            [0x48, 0x6B, 0x10, 0x70],
+        ])
+        ids = toyota_active_tests.query_supported_active_tests(fake, ctypes.c_ulong(1))
+        self.assertEqual(ids, [0x01, 0x02, 0x04, 0x05, 0x06, 0x09, 0x0F])
+        self.assertEqual(fake.sent[0], [0x68, 0x6A, 0xF0, 0x30, 0x00])
+        self.assertTrue(toyota_active_tests.stop_all_active_tests(fake, ctypes.c_ulong(1)))
+        self.assertEqual(fake.sent[1], [0x68, 0x6A, 0xF0, 0x30])
+
+    def test_scan_fastinit_ecu_reads_emps_0x32_and_srs_0x58(self):
+        import ctypes
+        import toyota_dtc
+        from fake_j2534 import FakeJ2534
+
+        class FastInitFake(FakeJ2534):
+            def __init__(self):
+                super().__init__()
+                self.baud = None
+                self.filters = 0
+                self._rx = []
+
+            def PassThruConnect(self, dev_id, proto, flags, baud, ch_ref):
+                self.baud = baud
+                ch_ref._obj.value = 77
+                return 0
+
+            def PassThruStartMsgFilter(self, ch_id, ftype, mask, pat, fc, fid_ref):
+                self.filters += 1
+                fid_ref._obj.value = self.filters
+                return 0
+
+            def PassThruIoctl(self, ch_id, ioctl_id, *args):
+                if ioctl_id == toyota_dtc.SET_CONFIG:
+                    lst = ctypes.cast(args[0], ctypes.POINTER(toyota_dtc.SCONFIG_LIST)).contents
+                    cfg = lst.ConfigPtr[0]
+                    if cfg.Parameter == toyota_dtc.DATA_RATE:
+                        self.baud = cfg.Value
+                    return 0
+                if ioctl_id == toyota_dtc.FAST_INIT:
+                    msg = ctypes.cast(args[0], ctypes.POINTER(toyota_dtc.PASSTHRU_MSG)).contents
+                    self.fast_init_req = list(msg.Data[: msg.DataSize])
+                    return 0 if self.baud == 9600 else 9
+                return 0
+
+            def PassThruWriteMsgs(self, ch_id, msg_ptr, num_ptr, timeout_ms):
+                msg = msg_ptr._obj
+                req = list(msg.Data[: msg.DataSize])
+                if req == [0x81, 0x32, 0xF0, 0x13]:
+                    self._rx = [
+                        (0x02, [0x83]),
+                        (0x00, [0x83, 0xF0, 0x32, 0x53, 0x55, 0x71]),
+                    ]
+                elif req == [0x82, 0x58, 0xF0, 0x21, 0xE1]:
+                    self._rx = [(0x00, [0x84, 0xF0, 0x58, 0x61, 0xE1, 0x00, 0x00])]
+                else:
+                    self._rx = []
+                return 0
+
+            def PassThruReadMsgs(self, ch_id, msg_ptr, num_ptr, timeout_ms):
+                if not self._rx:
+                    num_ptr._obj.value = 0
+                    return 0x10
+                st, frame = self._rx.pop(0)
+                msg = msg_ptr._obj
+                msg.RxStatus = st
+                msg.DataSize = len(frame)
+                for i, b in enumerate(frame):
+                    msg.Data[i] = b
+                num_ptr._obj.value = 1
+                return 0
+
+        fake = FastInitFake()
+        emps = toyota_dtc.scan_fastinit_ecu(fake, ctypes.c_ulong(1), "EMPS", 0x32, baud=9600)
+        self.assertEqual(emps, ["C1571"])
+        self.assertEqual(fake.filters, 3)
+
+        srs = toyota_dtc.scan_fastinit_ecu(fake, ctypes.c_ulong(1), "SRS", 0x58, baud=9600)
+        self.assertEqual(srs, [])
+
+    def test_e12_mode30_frame_builder_and_execution_with_always_stop(self):
+        import ctypes
+        import toyota_active_tests as tat
+
+        sent_frames = []
+
+        def fake_send_mode30_raw(j2534, channel_id, cmd, expected_sub=None, **kwargs):
+            sent_frames.append((list(cmd), expected_sub))
+            if cmd == [0x68, 0x6A, 0xF0, 0x30, 0x00]:
+                # 48 6B 10 70 00 DC 82 00 00 -> send_mode30_raw(..., [0x00]) strips 70 00
+                return [0xDC, 0x82, 0x00, 0x00]
+            if cmd == [0x68, 0x6A, 0xF0, 0x30]:
+                return []
+            if len(cmd) >= 5 and cmd[3] == 0x30:
+                return [cmd[4]]
+            return None
+
+        with mock.patch.object(tat, "send_mode30_raw", side_effect=fake_send_mode30_raw):
+            ch = ctypes.c_ulong(1)
+
+            supported = tat.query_supported_active_tests(None, ch)
+            self.assertEqual(supported, [0x01, 0x02, 0x04, 0x05, 0x06, 0x09, 0x0F])
+
+            sent_frames.clear()
+            ok = tat.run_e12_mode30_test(None, ch, test_id=0x05, mode="mask_val", mask=0x02, state=True)
+            self.assertTrue(ok)
+            self.assertEqual(
+                sent_frames,
+                [
+                    ([0x68, 0x6A, 0xF0, 0x30, 0x05, 0x02, 0x02], [0x05]),
+                    ([0x68, 0x6A, 0xF0, 0x30], None),
+                ],
+            )
+
+            sent_frames.clear()
+            ok_byte = tat.run_e12_mode30_test(None, ch, test_id=0x02, mode="byte", value=0x66)
+            self.assertTrue(ok_byte)
+            self.assertEqual(
+                sent_frames,
+                [
+                    ([0x68, 0x6A, 0xF0, 0x30, 0x02, 0x66], [0x02]),
+                    ([0x68, 0x6A, 0xF0, 0x30], None),
+                ],
+            )
+
+    def test_throttled_log_filter_suppresses_bursts_and_reports_count(self):
+        import toyota_app_log as tal
+
+        flt = tal.ThrottledLogFilter(min_interval_sec=10.0)
+        emit1, sup1 = flt.should_emit("ioctl_08_ok")
+        emit2, sup2 = flt.should_emit("ioctl_08_ok")
+        emit3, sup3 = flt.should_emit("ioctl_08_ok")
+
+        self.assertTrue(emit1)
+        self.assertEqual(sup1, 0)
+        self.assertFalse(emit2)
+        self.assertFalse(emit3)
+
+        flt._last_seen["ioctl_08_ok"] -= 11.0
+        emit4, sup4 = flt.should_emit("ioctl_08_ok")
+        self.assertTrue(emit4)
+        self.assertEqual(sup4, 2)
+
+    def test_updater_handles_offline_gracefully(self):
+        import toyota_updater as tu
+
+        with mock.patch("urllib.request.urlopen", side_effect=OSError("Network unreachable")):
+            res = tu.fetch_latest_release_info(
+                "https://api.github.com/repos/example/repo/releases/latest",
+                "1.0.0",
+                timeout_sec=1.0,
+            )
+        self.assertFalse(res["update_available"])
+        self.assertIsNotNone(res["offline_or_error"])
+
+    def test_connect_iso14230_channel_applies_9600_config(self):
+        import ctypes
+        import toyota_adapter as ta
+        from fake_j2534 import FakeJ2534
+
+        class Iso14230Fake(FakeJ2534):
+            def __init__(self):
+                super().__init__()
+                self.connected_args = None
+                self.cfg_params = {}
+
+            def PassThruConnect(self, dev_id, proto, flags, baud, ch_ref):
+                self.connected_args = (dev_id.value, proto, flags, baud)
+                ch_ref._obj.value = 32
+                return 0
+
+            def PassThruIoctl(self, ch_id, ioctl_id, *args):
+                if ioctl_id == ta.IOCTL_SET_CONFIG:
+                    lst = ctypes.cast(args[0], ctypes.POINTER(ta.SCONFIG_LIST)).contents
+                    for i in range(lst.NumOfParams):
+                        p = lst.ConfigPtr[i]
+                        self.cfg_params[p.Parameter] = p.Value
+                return 0
+
+        fake = Iso14230Fake()
+        ch, rc = ta.connect_iso14230_channel(fake, ctypes.c_ulong(9), baud=9600, flags=0x1000)
+        self.assertEqual(rc, 0)
+        self.assertEqual(ch.value, 32)
+        self.assertEqual(fake.connected_args, (9, 4, 0x1000, 9600))
+        self.assertEqual(fake.cfg_params.get(ta.CFG_DATA_RATE), 9600)
+        self.assertEqual(fake.cfg_params.get(ta.CFG_P3_MIN), 110)
+
+
+if __name__ == "__main__":
+    unittest.main()

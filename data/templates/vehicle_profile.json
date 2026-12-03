@@ -1,0 +1,7 @@
+{
+  "vehicle_name": "Toyota VVT-i",
+  "engine": "1.4L - 1.6L - 1.8L VVT-i",
+  "gearbox": "Manual / Automatic",
+  "ecu_type": "Denso K-Line J2534",
+  "language": "en"
+}

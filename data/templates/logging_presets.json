@@ -1,0 +1,31 @@
+{
+  "presets": {
+    "FAST_MODE": {
+      "description": "Γρήγορη καταγραφή (~1.2 Hz): RPM, STFT, MAF, αβάνς και TPS σε κάθε δείγμα, LTFT/ψυκτικό εναλλάξ",
+      "pids_mode01": ["0x0C", "0x06", "0x10", "0x0E", "0x11"],
+      "names": ["RPM", "STFT", "MAF", "Ignition Advance", "TPS"],
+      "hardware_vbatt": true,
+      "rotating_pids_mode01": ["0x07", "0x05"],
+      "rotating_names": ["LTFT", "Coolant Temp (ECT)"]
+    },
+    "FULL_MODE": {
+      "description": "Πλήρης χαρτογράφηση δρόμου, ταχυμέτρου VSS, πεταλούδας TPS και Closed Loop",
+      "pids_mode01": ["0x0C", "0x0D", "0x04", "0x11", "0x05", "0x06", "0x07", "0x10", "0x0E", "0x03"],
+      "names": ["RPM", "Speed (VSS)", "Calculated Load", "TPS", "Coolant Temp", "STFT", "LTFT", "MAF", "Ignition Advance", "Fuel System Status"],
+      "hardware_vbatt": true
+    },
+    "ENHANCED_MODE21": {
+      "description": "Εργοστασιακή τηλεμετρία Toyota Enhanced Mode 21",
+      "pids_mode21": ["0x01", "0x08", "0x0C", "0x10", "0x14", "0x20", "0x24", "0x60"],
+      "names": ["VVT Actual/Target", "Total Knock Retard", "Ignition Advance", "Target A/F", "Injector PW Average", "Calculated Load", "Battery Voltage"]
+    },
+    "EMPS_MODE22": {
+      "description": "Ηλεκτρικό τιμόνι EMPS (ECU 0x40 / K-Line)",
+      "dids_mode22": [
+        {"did": "0x0A01", "name": "EMPS Steering Torque (Nm)"},
+        {"did": "0x0A02", "name": "EMPS Motor Current (A)"},
+        {"did": "0x0C01", "name": "EMPS Battery Voltage (V)"}
+      ]
+    }
+  }
+}
