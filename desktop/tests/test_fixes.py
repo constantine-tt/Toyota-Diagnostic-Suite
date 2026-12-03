@@ -794,6 +794,47 @@ class StudioLogFixRegressionTests(unittest.TestCase):
             self.assertEqual(d["chk_always_log"], "Always log when connected")
             self.assertEqual(d["scan_chk_always_debug"], "Always debug")
 
+    def test_vehicle_manager_rename_updates_registry_in_place(self):
+        import toyota_gui_extensions as tge
+        import toyota_vehicles as tv
+
+        with tempfile.TemporaryDirectory() as tmp:
+            reg_path = os.path.join(tmp, "vehicles.json")
+            reg = tv.VehicleRegistry(filepath=reg_path)
+            vid = reg.add_or_update({
+                "id": "veh_1",
+                "name": "bluewolf",
+                "model": "COROLLA",
+                "protocol": "K-LINE",
+                "adapter_preference": "xhorse",
+            })
+            reg.set_active(vid)
+            orig = dict(reg.get_active())
+
+            dlg = tge.VehicleManagerDialog.__new__(tge.VehicleManagerDialog)
+            dlg.registry = reg
+            dlg.current_vid = vid
+            dlg._loaded_name = orig["name"]
+            dlg.on_vehicle_changed = mock.Mock()
+            dlg.refresh_list = mock.Mock()
+
+            fake_entry = mock.Mock()
+            fake_entry.get.return_value = "My Renamed Corolla"
+            dlg.ent_name = fake_entry
+
+            fake_btn = mock.Mock()
+            fake_btn.winfo_ismapped.return_value = True
+            dlg.btn_save_name = fake_btn
+
+            dlg.on_save_vehicle_name()
+
+            self.assertEqual(reg.get_active()["name"], "My Renamed Corolla")
+            self.assertEqual(reg.get_active()["protocol"], orig["protocol"])
+            self.assertEqual(dlg._loaded_name, "My Renamed Corolla")
+            fake_btn.pack_forget.assert_called_once()
+            dlg.refresh_list.assert_called_once_with(select_vid=vid)
+            dlg.on_vehicle_changed.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

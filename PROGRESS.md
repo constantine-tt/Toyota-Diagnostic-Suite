@@ -6,7 +6,7 @@
 - **Repository**: `constantine-tt/Toyota-Diagnostic-Suite` (νέο public repo με καθαρό baseline από `v0.5.0`)
 - **Branch**: `dev` (commit & push, χωρίς EXE build — App Version παραμένει `0.5.0`)
 - **App Version**: `0.5.0` (δεν αλλάζει χωρίς ρητό `"RELEASE"`)
-- **Δοκιμές**: **171** hardware-free unit tests OK (`desktop/tests/`). Εκκρεμεί επιβεβαίωση στο αυτοκίνητο.
+- **Δοκιμές**: **172** hardware-free unit tests OK (`desktop/tests/`). Εκκρεμεί επιβεβαίωση στο αυτοκίνητο.
 
 ## Χάρτης Βασικών Αρχείων
 - `desktop/src/toyota_studio.py` — Κύριο desktop GUI app (`APP_VERSION`)
@@ -20,6 +20,10 @@
 - `installer/` — `installer.py`, `uninstaller.py`, `ToyotaDiagnosticStudio_Setup.spec`
 
 ## Πρόσφατες Ενημερώσεις
+- **2026-12-03 · Vehicle Manager Layout & Inline Save (`toyota_gui_extensions.py`, `test_fixes.py`)**:
+  - Το `Profile Name:` έγινε `Vehicle:` (σε `VehicleManagerDialog` και `VehicleSetupDialog`) με δυναμικό κουμπί `💾 Save` δίπλα στο πεδίο όταν τροποποιείται το όνομα (`on_save_vehicle_name()`).
+  - Το `Preferred Adapter:` μετακινήθηκε πριν από το `Connection Protocol:` (μετονομασία από `OBD Protocol:`).
+  - Προστέθηκε δυναμικό `wraplength` + `anchor="w"` στην κάτω γραμμή πληροφοριών VIN (`lbl_vin_info`) ώστε να μην κόβεται δεξιά/αριστερά (**172** tests OK).
 - **2026-12-03 · Cable Status, Masked API Key, Auto-Log & Always Debug (`toyota_adapter.py`, `toyota_gps_api.py`, `toyota_i18n.py`, `toyota_studio.py`, tests)**:
   - **Connection & Driver (`1. OBD` / `2. OBD/CAN`)**: προστέθηκε live ένδειξη φυσικής σύνδεσης καλωδίου (`🟢 Connected` / `🔴 Not connected`) μέσω `is_xhorse_cable_connected()` / `check_panda_driver()` και ενεργής σύνδεσης, μαζί με κουμπί `🔄 Refresh` / αυτόματη ανανέωση σε connect/disconnect.
   - **GPS API Key**: μετονομάστηκε από `API Token` σε `API Key:` (Settings & `GpsLoginDialog`) με masking στα μεσαία ψηφία (`mask_api_key()`) και διατήρηση του πραγματικού key στο `.env` όταν αποθηκεύεται χωρίς αλλαγή.
