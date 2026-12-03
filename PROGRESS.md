@@ -4,8 +4,8 @@
 
 ## Τρέχουσα Κατάσταση
 - **Repository**: `constantine-tt/Toyota-Diagnostic-Suite` (νέο public repo με καθαρό baseline από `v0.5.0`)
-- **Branch**: `dev` (commit & push, χωρίς EXE build — App Version παραμένει `0.5.0`)
-- **App Version**: `0.5.0` (δεν αλλάζει χωρίς ρητό `"RELEASE"`)
+- **Branch**: `dev` / `main` (έκδοση `v0.5.1` released)
+- **App Version**: `0.5.1`
 - **Δοκιμές**: **182** hardware-free unit tests OK (`desktop/tests/`). Εκκρεμεί επιβεβαίωση στο αυτοκίνητο.
 
 ## Χάρτης Βασικών Αρχείων
@@ -20,6 +20,9 @@
 - `installer/` — `installer.py`, `uninstaller.py`, `ToyotaDiagnosticStudio_Setup.spec`
 
 ## Πρόσφατες Ενημερώσεις
+- **v0.5.1 (2026-12-03) — Release `v0.5.1`**:
+  - Version bump σε `0.5.1` (`toyota_studio.py`, `toyota_gui_extensions.py`, `installer.py`), merge `dev -> main`, build `uninstall.exe` + `Toyota Diagnostic Studio.exe` + `TDS_Setup.exe` + `SHA256SUMS.txt` και GitHub Release `v0.5.1`.
+  - Περιλαμβάνει: ασφαλή uninstaller (`install_manifest.json`), `ToyotaCatalog.reload()`, J2534 `OSError` recovery & `RECONNECTING` active-test guard, EMPS `0xF0` stop, CAN `Always log when connected`, `Always debug`, masked GPS `API Key:` + custom URL, non-blocking `Connection & Driver` cable status + `Mode 01/21/22` `(i)`, `Vehicle Manager` inline save & VIN wrapping, και `sag_events + spike_events` count fix (**182** tests OK).
 - **2026-12-03 · Catalog Reload, OSError Recovery, Active Tests & GPS Validation (`toyota_catalog.py`, `toyota_studio.py`, `toyota_analyzer.py`, `test_fixes.py`)**:
   - Προστέθηκε `ToyotaCatalog.reload()` + αυτόματο reload στο `get_catalog()` & `on_catalog_downloaded()` (μαζί με `refresh_driver_status()`), ώστε να ενημερώνονται άμεσα τα Customizations και το `lbl_cat_info` χωρίς restart.
   - Προστέθηκε ανάκτηση `OSError` του J2534 DLL (`RECONNECTING` + μηδενισμός `dev_id`/`ch_id`), `RECONNECTING`/`PROBING`/`CONNECTING` guard στο `_active_tests_worker()`, `tester_addr=0xF0` στο `_stop_kwp_comm()` για 9600-baud EMPS, ευθυγράμμιση `GpsLoginDialog._on_ok()` (`api_token or (username and password)`), και `sag_events + spike_events` στο header του tab Voltage Events (`toyota_analyzer.py`) (**182** tests OK).

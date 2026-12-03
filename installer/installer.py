@@ -184,7 +184,7 @@ def register_uninstaller(target_dir):
         key = winreg.CreateKey(winreg.HKEY_CURRENT_USER, reg_key_path)
         winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, "Toyota Diagnostic Suite")
         winreg.SetValueEx(key, "DisplayIcon", 0, winreg.REG_SZ, icon_path)
-        winreg.SetValueEx(key, "DisplayVersion", 0, winreg.REG_SZ, "0.5.0")
+        winreg.SetValueEx(key, "DisplayVersion", 0, winreg.REG_SZ, "0.5.1")
         winreg.SetValueEx(key, "Publisher", 0, winreg.REG_SZ, "Toyota Diagnostics")
         winreg.SetValueEx(key, "InstallLocation", 0, winreg.REG_SZ, target_dir)
         winreg.SetValueEx(key, "UninstallString", 0, winreg.REG_SZ, f'"{uninst_exe}"')
