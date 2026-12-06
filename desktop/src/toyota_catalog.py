@@ -51,7 +51,9 @@ def find_catalog_db() -> Optional[str]:
 
     base = get_base_dir()
     roots = []
-    for seed in (base, os.getcwd()):
+    # Only walk up from the application directory: using os.getcwd() could pick
+    # up an unrelated catalog.sqlite when the EXE is launched from another app's folder.
+    for seed in (base,):
         cur = os.path.abspath(seed)
         for _ in range(3):
             if cur and cur not in roots:

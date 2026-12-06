@@ -60,6 +60,24 @@ Designed as a modern, standalone Windows desktop application (`Toyota Diagnostic
 
 ## Changelog
 
+### Unreleased — Code Review Fixes
+- **Uninstaller data safety:** legacy (manifest-less) uninstalls no longer delete `templates/` (vehicle profiles/registry) or `gps/` (downloaded tracks); only pure suite folders are removed.
+- **Non-blocking catalog verification:** SHA-256 checks for `catalog.sqlite` now run on a worker thread, so `Check Locally` / `Download` do not freeze the UI, and a catalog is reloaded only after a valid checksum.
+- **Logging robustness:** CSV write/flush errors (disk full, permissions) stop logging with a clear message instead of being treated as J2534 faults; `Always log` appends to the same CSV across reconnects.
+- **GPS security:** short API keys are masked more aggressively, masked placeholders are never persisted as the real token, and public `http://` URLs are upgraded to `https://`.
+- **Hardware checks:** Panda probe exceptions are handled, Xhorse cable detection also requires the J2534 driver registration, and `find_catalog_db()` no longer scans `os.getcwd()`.
+
+### v0.5.1 — Safety, Reliability & GPS Platform Update
+- **Safer Uninstaller:** `install_manifest.json`-based removal so only suite-owned files are deleted; unrelated files in a shared folder (e.g. Documents) are preserved, and `vehicle_profile.json` survives reinstalls.
+- **Catalog Reliability:** `ToyotaCatalog.reload()` + `verify_catalog_sha256()` skip a 329 MB re-download when a valid catalog already exists; `Check Locally` validates the file.
+- **Connection Recovery:** J2534 `OSError` recovery enters `RECONNECTING`, active-test workers refuse to run while reconnecting, and EMPS `0xF0` stop is sent at 9600 baud.
+- **Telemetry & Logging:** `Always log when connected` now works for CAN too, `Always debug` persists, and CSV logging failures no longer look like hardware faults.
+- **GPS Platform:** generic `API URL`, masked `API Key`, clearer gprs.gr login/IMEI/empty-export/HTML errors, and HTTP→HTTPS upgrade for public hosts.
+- **Settings & Vehicle Manager:** cable status indicators, `ⓘ` explanations for adapters and Mode `01/21/22`, inline vehicle rename `💾 Save`, and VIN wrapping.
+- **Analyzer:** voltage-event count is now `sag_events + spike_events`; EMPS/air-leak wording removed.
+- **Unit Tests:** `182` hardware-free tests passing (`desktop/tests/`).
+- **Pending On-Car Validation:** Mode `0x03`/`0x07` decoding, per-ECU Clear All, Panda multi-frame ISO-TP, FAST_INIT timing, and E12 Active Tests UI.
+
 ### v0.5.0 — Clean Baseline Release
 - **Fresh unified release** consolidating all K-Line, CAN, Panda, Active Tests, Telemetry, Customization, and Analyzer improvements:
   - **CAN Health Check & Panda ISO-TP:** `_scan_can_dtcs` accurately parses Mode `0x03`/`0x07` DTC counts (e.g. `43 01 01 71` -> `P0171`), rejects incomplete frames, and `PandaAdapter.recv_with_id` preserves remaining frames from multi-frame USB batches so ISO-TP responses complete reliably.
