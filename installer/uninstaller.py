@@ -112,6 +112,12 @@ LEGACY_SUITE_FILES = (
     MANIFEST_FILENAME,
 )
 LEGACY_SUITE_SUBDIRS = ("templates", "xhorse_driver", "gps", "tests", "catalog")
+# Legacy installs (no manifest) may not own everything inside these folders:
+# `templates` holds vehicle profiles/registry and `gps` holds downloaded tracks.
+# Only delete the folders that are pure suite code, and remove user-data folders
+# just when they are already empty.
+LEGACY_CODE_SUBDIRS = ("xhorse_driver", "tests", "catalog")
+LEGACY_USERDATA_SUBDIRS = ("templates", "gps")
 RUNTIME_DATA_SUBDIRS = ("logs", "reports")
 RUNTIME_CONFIG_FILES = (
     "templates/vehicles_registry.json",
@@ -227,10 +233,18 @@ def perform_uninstall(target_dir, keep_logs=True, _spawn_cleanup=True):
                     os.remove(p)
                 except Exception:
                     pass
-        for sub in LEGACY_SUITE_SUBDIRS:
+        for sub in LEGACY_CODE_SUBDIRS:
             sub_p = _safe_join_under(target_dir, sub)
             if sub_p and os.path.isdir(sub_p):
                 shutil.rmtree(sub_p, ignore_errors=True)
+        for sub in LEGACY_USERDATA_SUBDIRS:
+            sub_p = _safe_join_under(target_dir, sub)
+            if sub_p and os.path.isdir(sub_p):
+                try:
+                    if not os.listdir(sub_p):
+                        os.rmdir(sub_p)
+                except Exception:
+                    pass
         if not keep_logs:
             for sub in RUNTIME_DATA_SUBDIRS:
                 sub_p = _safe_join_under(target_dir, sub)

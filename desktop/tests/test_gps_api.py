@@ -138,11 +138,25 @@ class GprsGrClientTests(unittest.TestCase):
         self.assertEqual(toyota_gps_api.normalize_base_url(""), "https://gprs.gr")
         self.assertEqual(toyota_gps_api.normalize_base_url("http://192.168.1.10:8082/"), "http://192.168.1.10:8082")
 
+    def test_public_http_base_url_is_upgraded_to_https(self):
+        self.assertEqual(
+            toyota_gps_api.normalize_base_url("http://gps.example.org/"),
+            "https://gps.example.org",
+        )
+        self.assertEqual(
+            toyota_gps_api.normalize_base_url("gps.example.org"),
+            "https://gps.example.org",
+        )
+        # Loopback and LAN hosts may keep plain HTTP.
+        self.assertEqual(toyota_gps_api.normalize_base_url("http://localhost:8080"), "http://localhost:8080")
+        self.assertEqual(toyota_gps_api.normalize_base_url("http://10.0.0.5"), "http://10.0.0.5")
+
     def test_mask_api_key_masks_middle_digits(self):
         self.assertEqual(toyota_gps_api.mask_api_key(""), "")
         self.assertEqual(toyota_gps_api.mask_api_key("   "), "")
         self.assertEqual(toyota_gps_api.mask_api_key("1234"), "****")
-        self.assertEqual(toyota_gps_api.mask_api_key("123456"), "12**56")
+        self.assertEqual(toyota_gps_api.mask_api_key("123456"), "1****6")
+        self.assertEqual(toyota_gps_api.mask_api_key("12345678"), "1******8")
         masked = toyota_gps_api.mask_api_key("933B9CA9F9D3A5DEC61FAB65072F28B5")
         self.assertEqual(masked, "933B************************28B5")
         self.assertEqual(len(masked), 32)

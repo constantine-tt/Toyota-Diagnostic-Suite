@@ -1124,6 +1124,166 @@ class StudioLogFixRegressionTests(unittest.TestCase):
 
         mock_stop.assert_called_once_with(fake_drv, fake_enh_ch, 0x29, tester_addr=0xF0)
 
+    def test_uninstaller_legacy_preserves_vehicle_profiles_and_gps_tracks(self):
+        import importlib.util
+
+        uninst_path = os.path.abspath(
+            os.path.join(os.path.dirname(__file__), "..", "..", "installer", "uninstaller.py")
+        )
+        spec = importlib.util.spec_from_file_location("tds_uninstaller_legacy_test", uninst_path)
+        uninst = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(uninst)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            # Legacy install (no install_manifest.json)
+            os.makedirs(os.path.join(tmp, "templates"), exist_ok=True)
+            os.makedirs(os.path.join(tmp, "gps"), exist_ok=True)
+            os.makedirs(os.path.join(tmp, "xhorse_driver"), exist_ok=True)
+            profile = os.path.join(tmp, "templates", "vehicle_profile.json")
+            registry = os.path.join(tmp, "templates", "vehicles_registry.json")
+            track = os.path.join(tmp, "gps", "trip_2026.csv")
+            drv = os.path.join(tmp, "xhorse_driver", "MVCI32.dll")
+            for p in (profile, registry, track, drv):
+                with open(p, "w", encoding="utf-8") as f:
+                    f.write("data")
+
+            with mock.patch.object(uninst, "get_desktop_dir", return_value=tmp), \
+                 mock.patch.object(uninst, "get_start_menu_dir", return_value=tmp), \
+                 mock.patch.object(uninst, "remove_registry_keys"):
+                uninst.perform_uninstall(tmp, keep_logs=False, _spawn_cleanup=False)
+
+            # User data must survive even a legacy uninstall without a manifest.
+            self.assertTrue(os.path.isfile(profile))
+            self.assertTrue(os.path.isfile(registry))
+            self.assertTrue(os.path.isfile(track))
+            # Pure suite code is removed.
+            self.assertFalse(os.path.exists(os.path.join(tmp, "xhorse_driver")))
+
+    def test_gps_token_resolution_never_persists_asterisks(self):
+        import toyota_studio as ts
+
+        app = ts.ToyotaStudioApp.__new__(ts.ToyotaStudioApp)
+        app.ent_gps_token = mock.Mock()
+        app._gps_raw_token = "REALKEY123"
+        app._gps_masked_token = "REAL****23"
+
+        app.ent_gps_token.get.return_value = "REAL****23"
+        self.assertEqual(app._resolve_gps_token_entry(), "REALKEY123")
+
+        app.ent_gps_token.get.return_value = "REAL****23-edited"
+        self.assertEqual(app._resolve_gps_token_entry(), "REALKEY123")
+
+        app.ent_gps_token.get.return_value = "NEWKEY456"
+        self.assertEqual(app._resolve_gps_token_entry(), "NEWKEY456")
+
+    def test_probe_panda_async_handles_probe_exception(self):
+        import toyota_studio as ts
+
+        class _ImmediateThread:
+            def __init__(self, target=None, daemon=None):
+                self._target = target
+
+            def start(self):
+                self._target()
+
+        app = ts.ToyotaStudioApp.__new__(ts.ToyotaStudioApp)
+        app._panda_probe_inflight = False
+        applied = []
+        app._apply_panda_status_ui = lambda r: applied.append(r)
+        app.call_in_main = lambda fn: fn()
+
+        with mock.patch.object(ts.threading, "Thread", _ImmediateThread), \
+             mock.patch.object(ts, "check_panda_driver", side_effect=RuntimeError("boom")):
+            app._probe_panda_async()
+
+        self.assertEqual(len(applied), 1)
+        self.assertFalse(applied[0][0])
+        self.assertFalse(applied[0][1])
+        self.assertEqual(applied[0][3], "boom")
+        self.assertFalse(app._panda_probe_inflight)
+
+    def test_catalog_verification_runs_async_and_only_reloads_when_valid(self):
+        import toyota_studio as ts
+
+        class _ImmediateThread:
+            def __init__(self, target=None, daemon=None):
+                self._target = target
+
+            def start(self):
+                self._target()
+
+        app = ts.ToyotaStudioApp.__new__(ts.ToyotaStudioApp)
+        app.call_in_main = lambda fn: fn()
+        results = []
+
+        with mock.patch.object(ts.threading, "Thread", _ImmediateThread), \
+             mock.patch.object(ts.toyota_catalog, "verify_catalog_sha256", return_value=True):
+            app._verify_catalog_async("catalog.sqlite", results.append)
+        self.assertEqual(results, [True])
+
+        app.on_catalog_downloaded = mock.Mock()
+        with mock.patch.object(ts.messagebox, "showinfo"):
+            app._on_catalog_checked("catalog.sqlite", 1.0, False)
+        app.on_catalog_downloaded.assert_not_called()
+
+        with mock.patch.object(ts.messagebox, "showinfo"):
+            app._on_catalog_checked("catalog.sqlite", 1.0, True)
+        app.on_catalog_downloaded.assert_called_once()
+
+    def test_find_catalog_db_does_not_scan_current_working_directory(self):
+        import toyota_catalog as tc
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cwd_dir = os.path.join(tmp, "cwd")
+            cwd_cat = os.path.join(cwd_dir, "catalog", "catalog.sqlite")
+            os.makedirs(os.path.dirname(cwd_cat), exist_ok=True)
+            with open(cwd_cat, "wb") as f:
+                f.write(b"\0" * 16)
+
+            real_isfile = os.path.isfile
+            real_getsize = os.path.getsize
+            cwd_abs = os.path.abspath(cwd_cat)
+
+            def fake_isfile(p):
+                if os.path.abspath(str(p)) == cwd_abs:
+                    return True
+                return real_isfile(p)
+
+            def fake_getsize(p):
+                if os.path.abspath(str(p)) == cwd_abs:
+                    return 2_000_000
+                return real_getsize(p)
+
+            with mock.patch.object(tc, "get_base_dir", return_value=os.path.join(tmp, "install", "app")), \
+                 mock.patch.object(tc.os, "getcwd", return_value=cwd_dir), \
+                 mock.patch.object(tc.os.path, "isfile", side_effect=fake_isfile), \
+                 mock.patch.object(tc.os.path, "getsize", side_effect=fake_getsize):
+                self.assertIsNone(tc.find_catalog_db())
+
+    def test_start_logging_session_resumes_previous_file_after_reconnect(self):
+        import toyota_studio as ts
+
+        with tempfile.TemporaryDirectory() as tmp:
+            existing = os.path.join(tmp, "corolla_FAST_20261203_120000.csv")
+            with open(existing, "w", encoding="utf-8") as f:
+                f.write("header\n")
+
+            app = ts.ToyotaStudioApp.__new__(ts.ToyotaStudioApp)
+            app.worker = mock.Mock()
+            app.worker.is_alive.return_value = True
+            app.worker.is_logging = False
+            app.fast_var = mock.Mock()
+            app.fast_var.get.return_value = True
+            app.get_vehicle_slug = mock.Mock(return_value="corolla")
+            app.active_log_name = existing
+            app._sync_logging_controls = mock.Mock()
+            app.lbl_log_state = mock.Mock()
+
+            with mock.patch.object(ts, "get_data_subdir", return_value=tmp):
+                app._start_logging_session(resume=True)
+
+            app.worker.start_logging.assert_called_once_with(existing, append=True)
+
 
 if __name__ == "__main__":
     unittest.main()

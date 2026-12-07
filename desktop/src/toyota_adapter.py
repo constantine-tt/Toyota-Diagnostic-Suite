@@ -276,8 +276,38 @@ def _detect_ftdi_serial_port() -> str:
     return "Not detected"
 
 
+def _has_xhorse_j2534_registration() -> bool:
+    """Return True if the Xhorse/MVCI J2534 driver is registered in Windows."""
+    for base_path in (
+        r"SOFTWARE\WOW6432Node\PassThruSupport.04.04",
+        r"SOFTWARE\PassThruSupport.04.04",
+    ):
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, base_path) as key:
+                i = 0
+                while True:
+                    try:
+                        subkey_name = winreg.EnumKey(key, i)
+                        i += 1
+                        if any(x in subkey_name.upper() for x in ("XHORSE", "MVCI", "TOYOTA")):
+                            return True
+                    except OSError:
+                        break
+        except OSError:
+            continue
+    return False
+
+
 def is_xhorse_cable_connected() -> bool:
-    """Return True if an FTDI/VCP USB serial port (Xhorse Mini VCI) is currently present."""
+    """Return True when the Xhorse J2534 driver is registered AND an FTDI/VCP port is present.
+
+    Checking only ``SERIALCOMM`` produced false positives for any FTDI device
+    (Arduino clones, USB-serial adapters). Requiring the J2534 registration as
+    well keeps the indicator meaningful; when the driver is missing the app
+    cannot use the cable anyway.
+    """
+    if not _has_xhorse_j2534_registration():
+        return False
     try:
         with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DEVICEMAP\SERIALCOMM") as key:
             i = 0

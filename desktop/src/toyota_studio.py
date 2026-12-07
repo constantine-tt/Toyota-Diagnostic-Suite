@@ -28,7 +28,7 @@ from tkinter import ttk, messagebox, filedialog
 # Add current directory to path
 sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
 
-APP_VERSION = "0.5.1"
+APP_VERSION = "0.5.2"
 
 
 def get_bundle_dir():
@@ -755,8 +755,23 @@ class TelemetryWorker(threading.Thread):
                             self.data_queue.put({"status": "RECONNECTING", "mode": "RECONNECTING"})
 
                         if not skip_sample and sample is not None and self.is_logging and self.csv_writer:
-                            self.csv_writer.writerow([ts, volt, rpm, spd, load, tps, ect, stft, ltft, maf, adv, fsys])
-                            self.log_file.flush()
+                            try:
+                                self.csv_writer.writerow([ts, volt, rpm, spd, load, tps, ect, stft, ltft, maf, adv, fsys])
+                                self.log_file.flush()
+                            except (OSError, ValueError) as log_err:
+                                # A disk-full/permission error must not be mistaken for a
+                                # J2534 failure: stop CSV logging but keep telemetry alive.
+                                # (We already hold self.lock, so reset the fields directly.)
+                                log.warning("CSV logging failed (%s); disabling CSV logging", log_err)
+                                self.is_logging = False
+                                try:
+                                    if self.log_file:
+                                        self.log_file.close()
+                                except Exception:
+                                    pass
+                                self.log_file = None
+                                self.csv_writer = None
+                                self.data_queue.put({"log_error": str(log_err)})
 
                 if not skip_sample and sample is not None:
                     self.data_queue.put(sample)
@@ -1185,19 +1200,39 @@ class ToyotaStudioApp(tk.Tk):
             initial_vin=self.active_vehicle.get("vin", "")
         )
 
+    def _verify_catalog_async(self, path: str, callback):
+        """Verify a catalog SHA-256 off the Tk thread, then run `callback(ok)` on the UI thread."""
+        def worker():
+            ok = toyota_catalog.verify_catalog_sha256(path)
+            self.call_in_main(lambda: callback(ok))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_catalog_checked(self, cat_file: str, sz_mb: float, ok: bool):
+        if ok:
+            self.on_catalog_downloaded()
+            messagebox.showinfo(t("cat_already_t"), t("cat_already_m", path=cat_file, mb=sz_mb))
+        else:
+            messagebox.showinfo(t("cat_already_t"), t("cat_invalid_m", path=cat_file, mb=sz_mb))
+
+    def _on_catalog_checked_for_download(self, cat_file: str, sz_mb: float, ok: bool):
+        if ok:
+            messagebox.showinfo(t("cat_already_t"), t("cat_already_m", path=cat_file, mb=sz_mb))
+            self.on_catalog_downloaded()
+            return
+        if messagebox.askyesno(t("cat_already_t"), t("cat_recheck_m", path=cat_file, mb=sz_mb)):
+            CatalogDownloadDialog(self, on_complete_callback=self.on_catalog_downloaded)
+
     def on_check_catalog_locally(self):
         """Check the installation directory for an existing catalog.sqlite file."""
         cat_file = toyota_catalog.find_catalog_db()
         if cat_file:
             sz_mb = os.path.getsize(cat_file) / (1024 * 1024)
-            self.on_catalog_downloaded()
-            if toyota_catalog.verify_catalog_sha256(cat_file):
-                messagebox.showinfo(t("cat_already_t"), t("cat_already_m", path=cat_file, mb=sz_mb))
-            else:
-                messagebox.showinfo(
-                    t("cat_already_t"),
-                    f"catalog.sqlite found:\n{cat_file}\n({sz_mb:.1f} MB)"
-                )
+            if hasattr(self, "lbl_status_msg"):
+                self.lbl_status_msg.configure(text=t("cat_verifying"))
+            self._verify_catalog_async(
+                cat_file, lambda ok: self._on_catalog_checked(cat_file, sz_mb, ok)
+            )
             return
 
         self.refresh_driver_status()
@@ -1213,12 +1248,12 @@ class ToyotaStudioApp(tk.Tk):
         cat_file = toyota_catalog.find_catalog_db()
         if cat_file:
             sz_mb = os.path.getsize(cat_file) / (1024 * 1024)
-            if toyota_catalog.verify_catalog_sha256(cat_file):
-                messagebox.showinfo(t("cat_already_t"), t("cat_already_m", path=cat_file, mb=sz_mb))
-                self.on_catalog_downloaded()
-                return
-            if not messagebox.askyesno(t("cat_already_t"), t("cat_recheck_m", path=cat_file, mb=sz_mb)):
-                return
+            if hasattr(self, "lbl_status_msg"):
+                self.lbl_status_msg.configure(text=t("cat_verifying"))
+            self._verify_catalog_async(
+                cat_file, lambda ok: self._on_catalog_checked_for_download(cat_file, sz_mb, ok)
+            )
+            return
         CatalogDownloadDialog(self, on_complete_callback=self.on_catalog_downloaded)
 
     def on_catalog_downloaded(self):
@@ -2482,6 +2517,9 @@ class ToyotaStudioApp(tk.Tk):
         if self.worker:
             self.worker.stop()
             self.worker = None
+        # A manual disconnect ends the logging session: the next connection
+        # should create a fresh CSV instead of appending to the old one.
+        self.active_log_name = ""
         self._sync_logging_controls()
         if hasattr(self, "lbl_log_state"):
             self.lbl_log_state.configure(text=t("log_idle"), fg="#94a3b8")
@@ -2676,19 +2714,33 @@ class ToyotaStudioApp(tk.Tk):
             None, "", "CONNECTING", "PROBING", "RECONNECTING", "DISCONNECTED"
         )
 
-    def _start_logging_session(self):
-        """Start CSV logging for the active worker and update UI controls."""
+    def _start_logging_session(self, resume: bool = False):
+        """Start CSV logging for the active worker and update UI controls.
+
+        ``resume=True`` (used by "always log") appends to the previous file after
+        a reconnect instead of creating a brand-new CSV for every reconnect.
+        """
         if not self.worker or not self.worker.is_alive() or self.worker.is_logging:
             return
         prefix = "FAST" if self.fast_var.get() else "FULL"
-        ts_str = datetime.now().strftime("%Y%m%d_%H%M%S")
         out_dir = get_data_subdir("logs")
-        os.makedirs(out_dir, exist_ok=True)
         v_slug = self.get_vehicle_slug()
-        fname = os.path.join(out_dir, f"{v_slug}_{prefix}_{ts_str}.csv")
-        self.worker.start_logging(fname)
+        prev_name = getattr(self, "active_log_name", "") or ""
+        append = bool(resume and prev_name and os.path.isfile(prev_name))
+        if append:
+            fname = prev_name
+        else:
+            ts_str = datetime.now().strftime("%Y%m%d_%H%M%S")
+            fname = os.path.join(out_dir, f"{v_slug}_{prefix}_{ts_str}.csv")
+        try:
+            os.makedirs(out_dir, exist_ok=True)
+            self.worker.start_logging(fname, append=append)
+        except (OSError, ValueError) as err:
+            log.error("Could not start CSV logging (%s): %s", fname, err)
+            messagebox.showerror(t("log_error_title"), t("log_error_start", err=str(err)))
+            return
         self.active_log_name = fname
-        log.info("Logging started: %s (mode=%s)", os.path.basename(fname), prefix)
+        log.info("Logging started: %s (mode=%s, append=%s)", os.path.basename(fname), prefix, append)
         self._sync_logging_controls()
         self.lbl_log_state.configure(text=t("log_active", name=os.path.basename(fname)), fg="#34d399")
 
@@ -2748,7 +2800,7 @@ class ToyotaStudioApp(tk.Tk):
                     self.lbl_status_msg.configure(text=t("status_connected", mode=mode) + hint)
                     if (self._is_ready_for_logging(mode)
                             and getattr(self, "always_log_var", None) and self.always_log_var.get()):
-                        self._start_logging_session()
+                        self._start_logging_session(resume=True)
             elif "capabilities" in msg:
                 caps = msg["capabilities"]
                 self._probe_hint_pending = False
@@ -2762,6 +2814,10 @@ class ToyotaStudioApp(tk.Tk):
                 self.lbl_status_msg.configure(
                     text=t("status_probe_done", veh=self.get_vehicle_name(), proto=proto, m21=m21, m30=m30)
                 )
+            elif "log_error" in msg:
+                self._sync_logging_controls()
+                if hasattr(self, "lbl_log_state"):
+                    self.lbl_log_state.configure(text=t("log_error", err=msg["log_error"]), fg="#f87171")
             elif "error" in msg:
                 self.update_connection_ui("DISCONNECTED")
                 self.lbl_status_msg.configure(text=msg["error"])
@@ -3944,6 +4000,10 @@ class ToyotaStudioApp(tk.Tk):
         val = self.ent_gps_token.get().strip() if hasattr(self, "ent_gps_token") else ""
         raw_key = getattr(self, "_gps_raw_token", "")
         masked_key = getattr(self, "_gps_masked_token", "")
+        if "*" in val:
+            # The field still contains (or was partially edited from) the masked
+            # placeholder: never persist asterisks as the real API key.
+            return raw_key
         if raw_key and val == masked_key:
             return raw_key
         return val
@@ -4477,6 +4537,9 @@ class ToyotaStudioApp(tk.Tk):
         def worker():
             try:
                 res = check_panda_driver(probe_usb=True)
+            except Exception as exc:
+                log.warning("Panda probe failed: %s", exc)
+                res = (False, False, None, str(exc))
             finally:
                 self._panda_probe_inflight = False
             self.call_in_main(lambda r=res: self._apply_panda_status_ui(r))
@@ -5023,7 +5086,11 @@ class GpsLoginDialog(tk.Toplevel):
         entered_tok = self.ent_token.get().strip()
         raw_tok = getattr(self, "_raw_token", "")
         masked_tok = getattr(self, "_masked_token", "")
-        api_token = raw_tok if (raw_tok and entered_tok == masked_tok) else entered_tok
+        if "*" in entered_tok:
+            # Masked placeholder (possibly partially edited): keep the real key.
+            api_token = raw_tok
+        else:
+            api_token = raw_tok if (raw_tok and entered_tok == masked_tok) else entered_tok
         imei_raw  = self.ent_imei.get().strip()
 
         if not raw_url or not (api_token or (username and password)):

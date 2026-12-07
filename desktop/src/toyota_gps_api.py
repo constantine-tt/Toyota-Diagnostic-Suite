@@ -15,6 +15,7 @@ import csv
 import json
 import ssl
 import uuid
+import ipaddress
 import urllib.request
 import urllib.parse
 import http.cookiejar
@@ -282,25 +283,52 @@ def get_preset_time_window(preset="today"):
     return start_dt, end_dt
 
 
+def _is_local_host(host: str) -> bool:
+    """Return True for loopback / private-network hosts that may safely use plain HTTP."""
+    h = (host or "").strip().lower()
+    if not h:
+        return False
+    if h == "localhost" or h.endswith(".local"):
+        return True
+    try:
+        ip = ipaddress.ip_address(h)
+    except ValueError:
+        return False
+    return ip.is_loopback or ip.is_private or ip.is_link_local
+
+
 def normalize_base_url(base_url: str, default: str = "https://gprs.gr") -> str:
-    """Normalize a GPS platform base URL (adds https:// if missing, strips trailing '/')."""
+    """Normalize a GPS platform base URL.
+
+    Adds ``https://`` when no scheme is given, strips the trailing ``/`` and
+    upgrades plain ``http://`` to ``https://`` for public hosts so credentials
+    and API tokens are never sent unencrypted. Local/private hosts keep HTTP
+    (useful for self-hosted servers on a LAN).
+    """
     url = (base_url or "").strip().rstrip("/")
     if not url:
         return default
-    if not url.startswith(("http://", "https://")):
+    if not url.lower().startswith(("http://", "https://")):
         url = "https://" + url
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme == "http" and not _is_local_host(parsed.hostname or ""):
+        url = "https://" + url[len("http://"):]
     return url
 
 
 def mask_api_key(key: str) -> str:
-    """Mask the middle characters of an API key with asterisks for UI display."""
+    """Mask the middle characters of an API key with asterisks for UI display.
+
+    Short keys are masked aggressively so the field never reveals most of a
+    low-entropy token (e.g. ``123456`` -> ``1****6``).
+    """
     k = (key or "").strip()
     if not k:
         return ""
     if len(k) <= 4:
         return "*" * len(k)
     if len(k) <= 8:
-        return k[:2] + "*" * (len(k) - 4) + k[-2:]
+        return k[0] + "*" * (len(k) - 2) + k[-1]
     return k[:4] + "*" * (len(k) - 8) + k[-4:]
 
 

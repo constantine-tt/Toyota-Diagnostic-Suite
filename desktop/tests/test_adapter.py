@@ -145,9 +145,24 @@ class AdapterLabelTests(unittest.TestCase):
                 return entries[idx]
             raise OSError("no more items")
 
+        def fake_enum_key(_key, idx):
+            if idx == 0:
+                return "XHorse - MVCI"
+            raise OSError("no more items")
+
         with mock.patch("winreg.OpenKey", return_value=_FakeKey()), \
+             mock.patch("winreg.EnumKey", side_effect=fake_enum_key), \
              mock.patch("winreg.EnumValue", side_effect=fake_enum):
             self.assertTrue(is_xhorse_cable_connected())
+
+        # A generic FTDI port without the Xhorse J2534 registration must not count.
+        def no_xhorse_key(_key, idx):
+            raise OSError("no more items")
+
+        with mock.patch("winreg.OpenKey", return_value=_FakeKey()), \
+             mock.patch("winreg.EnumKey", side_effect=no_xhorse_key), \
+             mock.patch("winreg.EnumValue", side_effect=fake_enum):
+            self.assertFalse(is_xhorse_cable_connected())
 
         with mock.patch("winreg.OpenKey", side_effect=OSError("missing key")):
             self.assertFalse(is_xhorse_cable_connected())
