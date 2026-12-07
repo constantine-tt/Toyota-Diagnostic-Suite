@@ -1540,7 +1540,7 @@ class CustomizationsTabFrame(tk.Frame):
 class UpdateDialog(tk.Toplevel):
     """Checks GitHub Releases (Public or Private via .env GITHUB_TOKEN) and installs updates."""
 
-    def __init__(self, parent, current_version: str = "0.5.1", on_close_app_cb=None):
+    def __init__(self, parent, current_version: str = "0.5.2", on_close_app_cb=None):
         super().__init__(parent)
         self.current_version = current_version
         self.on_close_app_cb = on_close_app_cb

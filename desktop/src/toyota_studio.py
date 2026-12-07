@@ -28,7 +28,7 @@ from tkinter import ttk, messagebox, filedialog
 # Add current directory to path
 sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
 
-APP_VERSION = "0.5.1"
+APP_VERSION = "0.5.2"
 
 
 def get_bundle_dir():

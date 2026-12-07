@@ -60,12 +60,13 @@ Designed as a modern, standalone Windows desktop application (`Toyota Diagnostic
 
 ## Changelog
 
-### Unreleased — Code Review Fixes
+### v0.5.2 — Code Review Fixes
 - **Uninstaller data safety:** legacy (manifest-less) uninstalls no longer delete `templates/` (vehicle profiles/registry) or `gps/` (downloaded tracks); only pure suite folders are removed.
 - **Non-blocking catalog verification:** SHA-256 checks for `catalog.sqlite` now run on a worker thread, so `Check Locally` / `Download` do not freeze the UI, and a catalog is reloaded only after a valid checksum.
 - **Logging robustness:** CSV write/flush errors (disk full, permissions) stop logging with a clear message instead of being treated as J2534 faults; `Always log` appends to the same CSV across reconnects.
 - **GPS security:** short API keys are masked more aggressively, masked placeholders are never persisted as the real token, and public `http://` URLs are upgraded to `https://`.
 - **Hardware checks:** Panda probe exceptions are handled, Xhorse cable detection also requires the J2534 driver registration, and `find_catalog_db()` no longer scans `os.getcwd()`.
+- **Unit Tests:** `189` hardware-free tests passing (`desktop/tests/`).
 
 ### v0.5.1 — Safety, Reliability & GPS Platform Update
 - **Safer Uninstaller:** `install_manifest.json`-based removal so only suite-owned files are deleted; unrelated files in a shared folder (e.g. Documents) are preserved, and `vehicle_profile.json` survives reinstalls.

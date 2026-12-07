@@ -4,8 +4,8 @@
 
 ## Τρέχουσα Κατάσταση
 - **Repository**: `constantine-tt/Toyota-Diagnostic-Suite` (νέο public repo με καθαρό baseline από `v0.5.0`)
-- **Branch**: `dev` / `main` (έκδοση `v0.5.1` released)
-- **App Version**: `0.5.1`
+- **Branch**: `dev` / `main` (έκδοση `v0.5.2` released)
+- **App Version**: `0.5.2`
 - **Δοκιμές**: **189** hardware-free unit tests OK (`desktop/tests/`). Εκκρεμεί επιβεβαίωση στο αυτοκίνητο.
 
 ## Χάρτης Βασικών Αρχείων
@@ -20,6 +20,9 @@
 - `installer/` — `installer.py`, `uninstaller.py`, `ToyotaDiagnosticStudio_Setup.spec`
 
 ## Πρόσφατες Ενημερώσεις
+- **v0.5.2 (2026-12-07) — Release `v0.5.2`**:
+  - Version bump σε `0.5.2` (`toyota_studio.py`, `toyota_gui_extensions.py`, `installer.py`), merge `dev -> main`, rebuild `uninstall.exe` + `Toyota Diagnostic Studio.exe` + `installer/app_payload.zip` + `TDS_Setup.exe` + `SHA256SUMS.txt`, tag `v0.5.2` και GitHub Release.
+  - Περιλαμβάνει όλα τα Code Review Fixes της 2026-12-06 (uninstaller data safety, async catalog SHA-256, CSV logging robustness, GPS masking/HTTPS, Panda/Xhorse checks) με **189** tests OK.
 - **2026-12-06 · Code Review Fixes (`installer/uninstaller.py`, `toyota_catalog.py`, `toyota_gps_api.py`, `toyota_adapter.py`, `toyota_studio.py`, `toyota_i18n.py`, tests)**:
   - **Uninstaller (High)**: Σε legacy εγκατάσταση χωρίς `install_manifest.json` δεν γίνεται πλέον `rmtree` στα `templates/` και `gps/` (διατηρούνται `vehicle_profile.json`, `vehicles_registry.json`, GPS tracks). Διαγράφονται μόνο τα pure-code folders (`xhorse_driver`, `tests`, `catalog`) και τα user-data folders μόνο αν είναι κενά.
   - **Catalog**: Η επαλήθευση SHA-256 τρέχει πλέον σε background thread (`_verify_catalog_async`) και το reload γίνεται μόνο μετά από έγκυρο checksum. Η `find_catalog_db()` δεν σαρώνει πλέον το `os.getcwd()`.
