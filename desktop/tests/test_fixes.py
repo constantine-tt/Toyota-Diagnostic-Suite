@@ -756,10 +756,10 @@ class StudioLogFixRegressionTests(unittest.TestCase):
                 return 0
 
         fake = Iso14230Fake()
-        ch, rc = ta.connect_iso14230_channel(fake, ctypes.c_ulong(9), baud=9600, flags=0x1000)
+        ch, rc = ta.connect_iso14230_channel(fake, ctypes.c_ulong(9), baud=9600, flags=0x0200)
         self.assertEqual(rc, 0)
         self.assertEqual(ch.value, 32)
-        self.assertEqual(fake.connected_args, (9, 4, 0x1000, 9600))
+        self.assertEqual(fake.connected_args, (9, 4, 0x0200, 9600))
         self.assertEqual(fake.cfg_params.get(ta.CFG_DATA_RATE), 9600)
         self.assertEqual(fake.cfg_params.get(ta.CFG_P3_MIN), 110)
 

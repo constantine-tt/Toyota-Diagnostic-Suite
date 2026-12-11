@@ -790,6 +790,12 @@ class TelemetryWorker(threading.Thread):
             else:
                 log.exception("TelemetryWorker hardware error")
                 self.data_queue.put({"error": f"Σφάλμα hardware: {str(e)}"})
+                # A dead worker must release the J2534/Panda handle and the CSV log;
+                # otherwise the next Connect opens a second device while this one leaks.
+                try:
+                    self.stop()
+                except Exception:
+                    log.exception("TelemetryWorker cleanup after hardware error failed")
         finally:
             if not self.running:
                 acquired = self.lock.acquire(timeout=0.5)
@@ -964,6 +970,9 @@ class ToyotaStudioApp(tk.Tk):
         self.build_notebook()
         self.build_statusbar()
 
+        # Window close must stop the worker/device/log before Tcl destroys the window.
+        self.protocol("WM_DELETE_WINDOW", self.on_close_app)
+
         # Telemetry loop timer
         self.after(50, self.poll_telemetry)
 
@@ -1073,7 +1082,7 @@ class ToyotaStudioApp(tk.Tk):
                     fn, args, kwargs = item
                     fn(*args, **kwargs)
             except Exception:
-                pass
+                log.exception("UI queue callback failed")
         self.after(30, self.poll_ui_queue)
 
     def call_in_main(self, fn, *args, **kwargs):
@@ -1115,14 +1124,20 @@ class ToyotaStudioApp(tk.Tk):
     def on_check_updates(self):
         UpdateDialog(self, current_version=APP_VERSION, on_close_app_cb=self.on_closing_for_update)
 
-    def on_closing_for_update(self):
-        try:
-            if self.worker:
-                self.worker.stop()
-                self.worker = None
-        except Exception:
-            pass
+    def on_close_app(self):
+        """Stop hardware polling, close the CSV log and release the J2534/Panda handle."""
+        worker = self.worker
+        if worker is not None:
+            try:
+                worker.stop()
+                worker.join(timeout=2.0)
+            except Exception:
+                log.exception("Error while stopping telemetry worker during shutdown")
+            self.worker = None
         self.destroy()
+
+    def on_closing_for_update(self):
+        self.on_close_app()
 
     def set_app_icons(self):
         # 1. Windows Window icon (.ico)
@@ -2786,6 +2801,19 @@ class ToyotaStudioApp(tk.Tk):
     # PERIODIC TELEMETRY CONSUMPTION & OSCILLOSCOPE DRAWING
     # ─────────────────────────────────────────────────────────────────────────
     def poll_telemetry(self):
+        try:
+            self._drain_telemetry_queue()
+            self.draw_oscilloscopes()
+        except Exception:
+            # Never let one bad sample kill the UI loop for the rest of the session.
+            log.exception("Telemetry UI update failed")
+        finally:
+            try:
+                self.after(40, self.poll_telemetry)
+            except tk.TclError:
+                pass  # Window is being destroyed
+
+    def _drain_telemetry_queue(self):
         while not self.data_queue.empty():
             msg = self.data_queue.get_nowait()
             if "status" in msg:
@@ -2819,14 +2847,18 @@ class ToyotaStudioApp(tk.Tk):
                 if hasattr(self, "lbl_log_state"):
                     self.lbl_log_state.configure(text=t("log_error", err=msg["log_error"]), fg="#f87171")
             elif "error" in msg:
+                worker = self.worker
+                if worker:
+                    try:
+                        worker.stop_logging()
+                    except Exception:
+                        log.exception("Could not close log after worker error")
+                self._sync_logging_controls()
                 self.update_connection_ui("DISCONNECTED")
                 self.lbl_status_msg.configure(text=msg["error"])
                 messagebox.showerror("Σφάλμα J2534", msg["error"])
             else:
                 self.process_sample(msg)
-
-        self.draw_oscilloscopes()
-        self.after(40, self.poll_telemetry)
 
     def process_sample(self, s):
         self.sample_count += 1
@@ -3924,7 +3956,27 @@ class ToyotaStudioApp(tk.Tk):
 
             self.call_in_main(update_ui)
 
-        threading.Thread(target=task, daemon=True).start()
+        def _safe_task():
+            try:
+                task()
+            except Exception as exc:
+                err_text = str(exc)
+                log.exception("Analysis task failed")
+                is_en = get_language() == "en"
+
+                def show_error():
+                    self.lbl_status_msg.configure(
+                        text="Analysis failed" if is_en else "Η ανάλυση απέτυχε"
+                    )
+                    messagebox.showerror(
+                        "Analysis Error" if is_en else "Σφάλμα Ανάλυσης",
+                        ("Could not analyse the selected file:\n{0}" if is_en
+                         else "Δεν ήταν δυνατή η ανάλυση του αρχείου:\n{0}").format(err_text),
+                    )
+
+                self.call_in_main(show_error)
+
+        threading.Thread(target=_safe_task, daemon=True).start()
 
     def show_text_report_in_container(self, title, text_content):
         if hasattr(self, "report_placeholder") and self.report_placeholder and self.report_placeholder.winfo_exists():

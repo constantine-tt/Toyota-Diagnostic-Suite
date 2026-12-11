@@ -547,9 +547,12 @@ def test_fuel_pump(j2534, channel_id, duration_sec=5, **kwargs):
     ok = send_actuator_cmd(j2534, channel_id, ecu_addr, 0x02, 0x01, protocol_id=proto_id)
     if ok:
         print("    [OK] Εντολή εστάλη επιτυχώς. Αντλία: ON")
-        time.sleep(duration_sec)
-        send_actuator_cmd(j2534, channel_id, ecu_addr, 0x02, 0x00, protocol_id=proto_id)
-        print("    [OK] Αντλία καυσίμου: OFF (Επαναφορά)")
+        try:
+            time.sleep(duration_sec)
+        finally:
+            # Always restore, even on cancel/exception: never leave the pump relay latched.
+            send_actuator_cmd(j2534, channel_id, ecu_addr, 0x02, 0x00, protocol_id=proto_id)
+            print("    [OK] Αντλία καυσίμου: OFF (Επαναφορά)")
     else:
         print("    [!] Η ECU δεν απάντησε θετικά στην εντολή αντλίας.")
     log_test_result(f"FUEL_PUMP ({duration_sec}s)", "OK" if ok else "FAIL/NO_RESPONSE")
@@ -566,9 +569,12 @@ def test_cylinder_cut(j2534, channel_id, cyl_num=1, duration_sec=4, **kwargs):
     ok = send_actuator_cmd(j2534, channel_id, ecu_addr, 0x0A, cyl_num, extra_param=0x01, protocol_id=proto_id)
     if ok:
         print(f"    [OK] Μπεκ #{cyl_num}: ΑΠΕΝΕΡΓΟΠΟΙΗΘΗΚΕ")
-        time.sleep(duration_sec)
-        send_actuator_cmd(j2534, channel_id, ecu_addr, 0x0A, cyl_num, extra_param=0x00, protocol_id=proto_id)
-        print(f"    [OK] Μπεκ #{cyl_num}: ΕΠΑΝΑΦΟΡΑ ΣΕ ΛΕΙΤΟΥΡΓΙΑ")
+        try:
+            time.sleep(duration_sec)
+        finally:
+            # Always re-enable the injector, even on cancel/exception.
+            send_actuator_cmd(j2534, channel_id, ecu_addr, 0x0A, cyl_num, extra_param=0x00, protocol_id=proto_id)
+            print(f"    [OK] Μπεκ #{cyl_num}: ΕΠΑΝΑΦΟΡΑ ΣΕ ΛΕΙΤΟΥΡΓΙΑ")
     else:
         print(f"    [!] Αποτυχία αποστολής εντολής διακοπής στον κύλινδρο #{cyl_num}.")
     log_test_result(f"CYLINDER_CUT #{cyl_num} ({duration_sec}s)", "OK" if ok else "FAIL/NO_RESPONSE")
@@ -584,9 +590,12 @@ def test_vvti_actuator(j2534, channel_id, duration_sec=4, **kwargs):
     ok = send_actuator_cmd(j2534, channel_id, ecu_addr, 0x05, 0x80, protocol_id=proto_id)
     if ok:
         print("    [OK] VVT-i OCV: ΒΗΜΑ ΠΡΟΠΟΡΕΙΑΣ 50% (ON)")
-        time.sleep(duration_sec)
-        send_actuator_cmd(j2534, channel_id, ecu_addr, 0x05, 0x00, protocol_id=proto_id)
-        print("    [OK] VVT-i OCV: ΕΠΑΝΑΦΟΡΑ ΣΕ ΚΑΝΟΝΙΚΟ ΧΡΟΝΙΣΜΟ (OFF)")
+        try:
+            time.sleep(duration_sec)
+        finally:
+            # Always return the OCV to normal timing.
+            send_actuator_cmd(j2534, channel_id, ecu_addr, 0x05, 0x00, protocol_id=proto_id)
+            print("    [OK] VVT-i OCV: ΕΠΑΝΑΦΟΡΑ ΣΕ ΚΑΝΟΝΙΚΟ ΧΡΟΝΙΣΜΟ (OFF)")
     else:
         print("    [!] Η ECU δεν απάντησε στην εντολή VVT-i.")
     log_test_result(f"VVTI_OCV_STEP ({duration_sec}s)", "OK" if ok else "FAIL/NO_RESPONSE")
@@ -606,9 +615,12 @@ def test_cooling_fan(j2534, channel_id, high_speed=False, **kwargs):
     ok = send_actuator_cmd(j2534, channel_id, ecu_addr, test_id, 0x01, protocol_id=proto_id)
     if ok:
         print(f"    [OK] Ρελέ Βεντιλατέρ ({speed_tag}): ON")
-        time.sleep(duration_sec)
-        send_actuator_cmd(j2534, channel_id, ecu_addr, test_id, 0x00, protocol_id=proto_id)
-        print(f"    [OK] Ρελέ Βεντιλατέρ ({speed_tag}): OFF (Επαναφορά)")
+        try:
+            time.sleep(duration_sec)
+        finally:
+            # Always release the fan relay.
+            send_actuator_cmd(j2534, channel_id, ecu_addr, test_id, 0x00, protocol_id=proto_id)
+            print(f"    [OK] Ρελέ Βεντιλατέρ ({speed_tag}): OFF (Επαναφορά)")
     else:
         print("    [!] Η ECU δεν απάντησε στην εντολή βεντιλατέρ.")
     log_test_result(f"COOLING_FAN ({speed_tag}, {duration_sec}s)", "OK" if ok else "FAIL/NO_RESPONSE")
@@ -623,10 +635,13 @@ def test_ac_clutch(j2534, channel_id, **kwargs):
     print("\n[+] ΕΛΕΓΧΟΣ ΜΑΓΝΗΤΙΚΟΥ ΣΥΜΠΛΕΚΤΗ A/C (Compressor Magnetic Clutch)...")
     any_ok = False
     for i in range(clicks):
-        if send_actuator_cmd(j2534, channel_id, ecu_addr, 0x03, 0x01, protocol_id=proto_id):
-            any_ok = True
-        time.sleep(1.2)
-        send_actuator_cmd(j2534, channel_id, ecu_addr, 0x03, 0x00, protocol_id=proto_id)
+        try:
+            if send_actuator_cmd(j2534, channel_id, ecu_addr, 0x03, 0x01, protocol_id=proto_id):
+                any_ok = True
+            time.sleep(1.2)
+        finally:
+            # De-energise the clutch after every click, even if the hold is interrupted.
+            send_actuator_cmd(j2534, channel_id, ecu_addr, 0x03, 0x00, protocol_id=proto_id)
         time.sleep(0.8)
     log_test_result(f"AC_CLUTCH ({clicks}x)", "OK" if any_ok else "FAIL/NO_RESPONSE")
     return any_ok
@@ -640,10 +655,13 @@ def test_check_engine_light(j2534, channel_id, **kwargs):
     print("\n[+] ΕΛΕΓΧΟΣ ΛΑΜΠΑΣ CHECK ENGINE (MIL BULB TEST)...")
     any_ok = False
     for i in range(flashes):
-        if send_actuator_cmd(j2534, channel_id, ecu_addr, 0x01, 0x01, protocol_id=proto_id):
-            any_ok = True
-        time.sleep(0.8)
-        send_actuator_cmd(j2534, channel_id, ecu_addr, 0x01, 0x00, protocol_id=proto_id)
+        try:
+            if send_actuator_cmd(j2534, channel_id, ecu_addr, 0x01, 0x01, protocol_id=proto_id):
+                any_ok = True
+            time.sleep(0.8)
+        finally:
+            # Always switch the MIL back off.
+            send_actuator_cmd(j2534, channel_id, ecu_addr, 0x01, 0x00, protocol_id=proto_id)
         time.sleep(0.8)
     log_test_result(f"MIL_BULB_TEST ({flashes}x)", "OK" if any_ok else "FAIL/NO_RESPONSE")
     return any_ok
@@ -656,8 +674,11 @@ def test_purge_vsv(j2534, channel_id, **kwargs):
     print("\n[+] ΕΛΕΓΧΟΣ ΒΑΛΒΙΔΑΣ ΑΝΑΡΡΟΦΗΣΗΣ ΑΝΑΘΥΜΙΑΣΕΩΝ (EVAP Purge VSV)...")
     ok = send_actuator_cmd(j2534, channel_id, ecu_addr, 0x04, 0x01, protocol_id=proto_id)
     if ok:
-        time.sleep(4)
-        send_actuator_cmd(j2534, channel_id, ecu_addr, 0x04, 0x00, protocol_id=proto_id)
+        try:
+            time.sleep(4)
+        finally:
+            # Always close the purge valve.
+            send_actuator_cmd(j2534, channel_id, ecu_addr, 0x04, 0x00, protocol_id=proto_id)
     log_test_result("EVAP_PURGE_VSV", "OK" if ok else "FAIL/NO_RESPONSE")
     return ok
 
@@ -668,8 +689,11 @@ def test_emps_warning(j2534, channel_id, **kwargs):
     print(f"\n[+] ΕΛΕΓΧΟΣ ΛΥΧΝΙΑΣ ΗΛΕΚΤΡΙΚΟΥ ΤΙΜΟΝΙΟΥ (EMPS P/S LIGHT @ 0x{emps_addr:02X})...")
     ok = send_actuator_cmd(j2534, channel_id, emps_addr, 0x01, 0x01, protocol_id=proto_id)
     if ok:
-        time.sleep(duration_sec)
-        send_actuator_cmd(j2534, channel_id, emps_addr, 0x01, 0x00, protocol_id=proto_id)
+        try:
+            time.sleep(duration_sec)
+        finally:
+            # Always switch the P/S warning lamp back off.
+            send_actuator_cmd(j2534, channel_id, emps_addr, 0x01, 0x00, protocol_id=proto_id)
     log_test_result(f"EMPS_WARNING_LAMP ({duration_sec}s)", "OK" if ok else "FAIL/NO_RESPONSE")
     return ok
 

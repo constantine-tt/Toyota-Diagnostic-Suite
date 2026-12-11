@@ -561,7 +561,7 @@ class SCONFIG_LIST(ctypes.Structure):
     ]
 
 
-def connect_iso14230_channel(j2534, dev_id, baud=9600, flags=0x1000):
+def connect_iso14230_channel(j2534, dev_id, baud=9600, flags=0x0200):
     """Ανοίγει κανάλι ISO14230 (proto=4) και εφαρμόζει βασικά K-Line timings."""
     ch = ctypes.c_ulong()
     rc = j2534.PassThruConnect(dev_id, PROTOCOL_ISO14230, flags, baud, ctypes.byref(ch))

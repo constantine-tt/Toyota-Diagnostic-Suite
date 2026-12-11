@@ -15,6 +15,7 @@ import os
 import re
 import sys
 import csv
+import contextlib
 import html
 import math
 import glob
@@ -154,11 +155,46 @@ WARMUP_COOLANT_C = 70.0
 def parse_float(val, default=0.0):
     try:
         val_str = str(val).strip()
-        if not val_str or val_str.lower() == "nan":
+        if not val_str or val_str.lower() in ("nan", "none", "null"):
             return default
-        return float(val_str)
+        # Greek Excel exports use a decimal comma (e.g. 14,1) instead of 14.1
+        if "," in val_str and "." not in val_str:
+            val_str = val_str.replace(",", ".")
+        out = float(val_str)
+        return out if math.isfinite(out) else default
     except (ValueError, TypeError):
         return default
+
+
+# Columns that identify a Toyota/OBD-II CSV log (case-insensitive, after BOM/space cleanup).
+OBD_CSV_KEYS = frozenset({
+    "timestamp", "ecu_volt", "v_ecu", "battery_voltage", "rpm", "maf_gs",
+    "stft_pct", "ltft_pct", "coolant_c", "speed_kmh", "load_pct", "tps_pct",
+    "ign_adv", "fuel_sys",
+})
+OBD_SIGNAL_KEYS = (
+    "ecu_volt", "rpm", "speed_kmh", "load_pct", "tps_pct", "coolant_c",
+    "stft_pct", "ltft_pct", "maf_gs", "ign_adv",
+)
+
+
+@contextlib.contextmanager
+def _open_csv_reader(filepath):
+    """Open a CSV with BOM/UTF-16 detection and delimiter sniffing (`,` `;` tab or `|`)."""
+    with open(filepath, "rb") as raw:
+        head = raw.read(4096)
+    encoding = "utf-16" if head[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
+    f = open(filepath, "r", encoding=encoding, errors="replace", newline="")
+    try:
+        sample = f.read(8192)
+        f.seek(0)
+        try:
+            dialect = csv.Sniffer().sniff(sample, delimiters=",;\t|")
+        except csv.Error:
+            dialect = csv.excel
+        yield f, dialect
+    finally:
+        f.close()
 
 
 def parse_timestamp(val):
@@ -201,60 +237,72 @@ def load_obd_csv(filepath):
     records = []
     last_known_ltft = None
 
-    with open(filepath, "r", encoding="utf-8", errors="ignore") as f:
-        reader = csv.DictReader(f)
-        for idx, row in enumerate(reader):
-            clean_row = {k.strip().lower(): v for k, v in row.items() if k}
+    with _open_csv_reader(filepath) as (f, dialect):
+        reader = csv.DictReader(f, dialect=dialect)
+        header = {str(h).strip().lower() for h in (reader.fieldnames or []) if h}
+        rows = list(reader)
 
-            volt = (
-                parse_float(clean_row.get("ecu_volt"))
-                or parse_float(clean_row.get("v_ecu"))
-                or parse_float(clean_row.get("battery_voltage"))
-            )
+    # A semicolon-only or UTF-16 file parsed with the wrong dialect has no OBD columns at all.
+    if not (header & OBD_CSV_KEYS):
+        return []
 
-            ts_str = row.get("timestamp") or clean_row.get("timestamp", "")
-            ts_dt = parse_timestamp(ts_str)
+    for idx, row in enumerate(rows):
+        clean_row = {k.strip().lower(): v for k, v in row.items() if k}
 
-            rpm_val = parse_float(clean_row.get("rpm"))
-            maf_val = parse_float(clean_row.get("maf_gs"))
-            # Filter out 0xFFFF (655.35 g/s) when engine is stopped
-            if maf_val >= 650.0 or (rpm_val == 0 and maf_val > 100.0):
-                maf_val = 0.0
+        volt = (
+            parse_float(clean_row.get("ecu_volt"))
+            or parse_float(clean_row.get("v_ecu"))
+            or parse_float(clean_row.get("battery_voltage"))
+        )
 
-            ltft_raw = str(clean_row.get("ltft_pct", "")).strip()
-            if ltft_raw != "":
-                ltft_val = parse_float(ltft_raw)
-                last_known_ltft = ltft_val
-            else:
-                ltft_val = last_known_ltft if last_known_ltft is not None else 0.0
+        ts_str = str(row.get("timestamp") or clean_row.get("timestamp") or "")
+        ts_dt = parse_timestamp(ts_str)
 
-            stft_val = parse_float(clean_row.get("stft_pct"))
+        rpm_val = parse_float(clean_row.get("rpm"))
+        maf_val = parse_float(clean_row.get("maf_gs"))
+        # Filter out 0xFFFF (655.35 g/s) when engine is stopped
+        if maf_val >= 650.0 or (rpm_val == 0 and maf_val > 100.0):
+            maf_val = 0.0
 
-            rec = {
-                "idx": idx,
-                "timestamp": ts_str,
-                "dt": ts_dt,
-                "epoch": ts_dt.timestamp() if ts_dt else idx * 0.1,
-                "ecu_volt": volt,
-                "rpm": rpm_val,
-                "speed_kmh": parse_float(clean_row.get("speed_kmh")),
-                "load_pct": parse_float(clean_row.get("load_pct")),
-                "tps_pct": parse_float(clean_row.get("tps_pct")),
-                "coolant_c": parse_float(clean_row.get("coolant_c")),
-                "stft_pct": stft_val,
-                "ltft_pct": ltft_val,
-                "maf_gs": maf_val,
-                "ign_adv": parse_float(clean_row.get("ign_adv")),
-                "fuel_sys": int(parse_float(clean_row.get("fuel_sys", 0))),
-                "emps_motor_a": parse_float(clean_row.get("emps_motor_a")),
-                "emps_torque_nm": parse_float(clean_row.get("emps_torque_nm")),
-                "emps_battery_v": parse_float(clean_row.get("emps_battery_v")),
-                "vvt_actual": parse_float(clean_row.get("vvt_actual_advance")),
-                "knock_retard": parse_float(clean_row.get("total_knock_retard")),
-                "inj_pw": parse_float(clean_row.get("injector_pw_average")),
-            }
-            rec["total_trim"] = round(rec["stft_pct"] + rec["ltft_pct"], 2)
-            records.append(rec)
+        ltft_raw = str(clean_row.get("ltft_pct", "")).strip()
+        if ltft_raw != "":
+            ltft_val = parse_float(ltft_raw)
+            last_known_ltft = ltft_val
+        else:
+            ltft_val = last_known_ltft if last_known_ltft is not None else 0.0
+
+        stft_val = parse_float(clean_row.get("stft_pct"))
+
+        rec = {
+            "idx": idx,
+            "timestamp": ts_str,
+            "dt": ts_dt,
+            "epoch": ts_dt.timestamp() if ts_dt else idx * 0.1,
+            "ecu_volt": volt,
+            "rpm": rpm_val,
+            "speed_kmh": parse_float(clean_row.get("speed_kmh")),
+            "load_pct": parse_float(clean_row.get("load_pct")),
+            "tps_pct": parse_float(clean_row.get("tps_pct")),
+            "coolant_c": parse_float(clean_row.get("coolant_c")),
+            "stft_pct": stft_val,
+            "ltft_pct": ltft_val,
+            "maf_gs": maf_val,
+            "ign_adv": parse_float(clean_row.get("ign_adv")),
+            "fuel_sys": int(parse_float(clean_row.get("fuel_sys", 0))),
+            "emps_motor_a": parse_float(clean_row.get("emps_motor_a")),
+            "emps_torque_nm": parse_float(clean_row.get("emps_torque_nm")),
+            "emps_battery_v": parse_float(clean_row.get("emps_battery_v")),
+            "vvt_actual": parse_float(clean_row.get("vvt_actual_advance")),
+            "knock_retard": parse_float(clean_row.get("total_knock_retard")),
+            "inj_pw": parse_float(clean_row.get("injector_pw_average")),
+        }
+        rec["total_trim"] = round(rec["stft_pct"] + rec["ltft_pct"], 2)
+        records.append(rec)
+
+    # Reject a "log" where every signal column stayed zero (wrong delimiter/encoding):
+    # otherwise the analyzer would print a green, all-clear report from unparsed data.
+    if records and not any(r.get(key) for key in OBD_SIGNAL_KEYS for r in records):
+        return []
 
     # Detect clone J2534 READ_VBATT stub (constant 12.0V across active driving RPM)
     pos_volts = [r["ecu_volt"] for r in records if r["ecu_volt"] > 0]
@@ -273,8 +321,8 @@ def load_fmb920_csv(filepath):
     Universal Teltonika FMB920 parser + Skytrack packed 'params' support.
     """
     records = []
-    with open(filepath, "r", encoding="utf-8", errors="ignore") as f:
-        reader = csv.DictReader(f)
+    with _open_csv_reader(filepath) as (f, dialect):
+        reader = csv.DictReader(f, dialect=dialect)
         for idx, row in enumerate(reader):
             clean = {k.strip().lower().replace(" ", "_"): v for k, v in row.items() if k}
 

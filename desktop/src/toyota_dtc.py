@@ -30,7 +30,8 @@ FAST_INIT = 0x05
 # J2534-1 v04.04: 0x07 is CLEAR_TX_BUFFER, 0x08 is CLEAR_RX_BUFFER (Techstream calls 0x08 before every request)
 CLEAR_RX_BUFFER = 0x08
 DATA_RATE = 0x01
-ISO14230_NO_CHECKSUM = 0x1000
+# J2534-1 ConnectFlags: ISO9141_NO_CHECKSUM is 0x0200 (0x1000 is ISO9141_K_LINE_ONLY).
+ISO14230_NO_CHECKSUM = 0x0200
 
 # ─────────────────── Πλήρης Βάση Δεδομένων Κωδικών Βλάβης ───────────────────
 DTC_DATABASE = {

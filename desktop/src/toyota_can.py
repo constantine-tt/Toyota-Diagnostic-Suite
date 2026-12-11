@@ -173,6 +173,32 @@ class ToyotaCANClient:
 
             return bytes(assembled[:expected_len]) if expected_len > 0 and len(assembled) >= expected_len else None
 
+    def _recv_final(self, rx_id: int, request_sid: int, timeout_ms: int = 500,
+                    max_pending: int = 5) -> Optional[bytes]:
+        """Receive the final UDS answer, transparently skipping ``7F xx 78`` (response pending).
+
+        Toyota body/gateway ECUs answer slow 0x22/0x2E requests with a pending NRC before the
+        real positive response. Treating that first frame as the answer makes Customizations
+        and VIN reads fail even though the ECU replies moments later.
+        """
+        deadline = time.time() + (timeout_ms / 1000.0)
+        pending = 0
+        while True:
+            remaining_ms = int((deadline - time.time()) * 1000)
+            if remaining_ms <= 0:
+                return None
+            rx = self.recv_raw_isotp(rx_id, timeout_ms=max(1, remaining_ms))
+            if not rx:
+                return None
+            if len(rx) >= 3 and rx[0] == 0x7F and rx[1] == request_sid:
+                if rx[2] == 0x78 and pending < max_pending:
+                    pending += 1
+                    # ECU asked us to wait: extend P2* without shortening the base timeout.
+                    deadline = time.time() + max(timeout_ms, 2000) / 1000.0
+                    continue
+                return None
+            return rx
+
     # ─────────────────────────────────────────────────────────────────────────
     # Διαγνωστικές Λειτουργίες UDS
     # ─────────────────────────────────────────────────────────────────────────
@@ -186,7 +212,7 @@ class ToyotaCANClient:
         uds_req = bytes([0x22, 0xF1, 0x90])
         for tx in [CAN_ADDR_ENGINE, CAN_ADDR_HYBRID, CAN_ADDR_BODY_GATEWAY]:
             if self.send_raw_isotp(tx, uds_req):
-                rx = self.recv_raw_isotp(tx + CAN_RESPONSE_OFFSET, timeout_ms=timeout_ms)
+                rx = self._recv_final(tx + CAN_RESPONSE_OFFSET, 0x22, timeout_ms=timeout_ms)
                 if rx and len(rx) >= 20 and rx[0] == 0x62 and rx[1] == 0xF1 and rx[2] == 0x90:
                     vin_candidate = rx[3:20].decode("ascii", errors="ignore").strip("\x00 ")
                     if len(vin_candidate) == 17 and vin_candidate.isalnum():
@@ -196,7 +222,7 @@ class ToyotaCANClient:
         obd_req = bytes([0x09, 0x02])
         for tx in [CAN_ADDR_ENGINE, CAN_ADDR_HYBRID]:
             if self.send_raw_isotp(tx, obd_req):
-                rx = self.recv_raw_isotp(tx + CAN_RESPONSE_OFFSET, timeout_ms=timeout_ms)
+                rx = self._recv_final(tx + CAN_RESPONSE_OFFSET, 0x09, timeout_ms=timeout_ms)
                 if rx and len(rx) >= 20 and rx[0] == 0x49 and rx[1] == 0x02:
                     raw_vin = rx[3:20].decode("ascii", errors="ignore").strip("\x00 ")
                     if len(raw_vin) == 17 and raw_vin.isalnum():
@@ -212,7 +238,7 @@ class ToyotaCANClient:
         """
         req = bytes([0x22, (did >> 8) & 0xFF, did & 0xFF])
         if self.send_raw_isotp(tx_id, req):
-            rx = self.recv_raw_isotp(tx_id + CAN_RESPONSE_OFFSET, timeout_ms=timeout_ms)
+            rx = self._recv_final(tx_id + CAN_RESPONSE_OFFSET, 0x22, timeout_ms=timeout_ms)
             if rx and len(rx) >= 3 and rx[0] == 0x62:
                 resp_did = (rx[1] << 8) | rx[2]
                 if resp_did == did:
@@ -227,7 +253,7 @@ class ToyotaCANClient:
         """
         req = bytes([0x2E, (did >> 8) & 0xFF, did & 0xFF]) + payload
         if self.send_raw_isotp(tx_id, req):
-            rx = self.recv_raw_isotp(tx_id + CAN_RESPONSE_OFFSET, timeout_ms=timeout_ms)
+            rx = self._recv_final(tx_id + CAN_RESPONSE_OFFSET, 0x2E, timeout_ms=timeout_ms)
             if rx and len(rx) >= 3 and rx[0] == 0x6E:
                 resp_did = (rx[1] << 8) | rx[2]
                 return resp_did == did

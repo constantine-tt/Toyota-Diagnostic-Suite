@@ -228,10 +228,16 @@ def get_obd_log_time_window(obd_csv_path, margin_minutes=5):
     ώστε να ζητήσουμε από το gprs.gr ΑΚΡΙΒΩΣ την ίδια ώρα διαδρομής.
     """
     timestamps = []
-    with open(obd_csv_path, "r", encoding="utf-8", errors="ignore") as f:
-        reader = csv.DictReader(f)
+    with open(obd_csv_path, "r", encoding="utf-8-sig", errors="replace", newline="") as f:
+        sample = f.read(8192)
+        f.seek(0)
+        try:
+            dialect = csv.Sniffer().sniff(sample, delimiters=",;\t")
+        except csv.Error:
+            dialect = csv.excel
+        reader = csv.DictReader(f, dialect=dialect)
         for row in reader:
-            ts_str = (row.get("timestamp") or "").strip()
+            ts_str = str(row.get("timestamp") or "").strip()
             if ts_str:
                 clean_ts = ts_str.replace("Z", "").replace("T", " ")
                 for fmt in ("%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S"):

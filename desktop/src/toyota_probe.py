@@ -27,7 +27,8 @@ ISO14230 = 4       # KWP2000 (ISO 14230-4)
 FAST_INIT = 0x05   # J2534-1 IOCTL: pInput=PASSTHRU_MSG*, pOutput=PASSTHRU_MSG*
 SET_CONFIG = 0x02
 DATA_RATE = 0x01
-ISO14230_NO_CHECKSUM = 0x1000
+# J2534-1 ConnectFlags: ISO9141_NO_CHECKSUM is 0x0200 (0x1000 is ISO9141_K_LINE_ONLY).
+ISO14230_NO_CHECKSUM = 0x0200
 
 EMPS_CANDIDATES = [0x32, 0x40, 0x29]
 
@@ -401,7 +402,7 @@ def probe_vehicle_capabilities(j2534, dev_id, log_cb=None, wait_silence_sec: flo
     for e_addr in EMPS_CANDIDATES:
         if _stopped():
             break
-        # 4a. KWP2000 Fast Init @ 9600 baud (Techstream E12 style: 0x1000 + 0xF0)
+        # 4a. KWP2000 Fast Init @ 9600 baud (Techstream E12 style: no-checksum flag + 0xF0)
         ch = ctypes.c_ulong(0)
         c_ret = j2534.PassThruConnect(dev_id, ISO14230, ISO14230_NO_CHECKSUM, 10400, ctypes.byref(ch))
         if c_ret != 0:

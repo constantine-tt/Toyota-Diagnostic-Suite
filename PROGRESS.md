@@ -6,7 +6,7 @@
 - **Repository**: `constantine-tt/Toyota-Diagnostic-Suite` (νέο public repo με καθαρό baseline από `v0.5.0`)
 - **Branch**: `dev` / `main` (έκδοση `v0.5.2` released)
 - **App Version**: `0.5.2`
-- **Δοκιμές**: **189** hardware-free unit tests OK (`desktop/tests/`). Εκκρεμεί επιβεβαίωση στο αυτοκίνητο.
+- **Δοκιμές**: **211** hardware-free unit tests OK (`desktop/tests/`). Εκκρεμεί επιβεβαίωση στο αυτοκίνητο (κυρίως CAN 0x78, FastInit flag 0x0200, actuator restore).
 
 ## Χάρτης Βασικών Αρχείων
 - `desktop/src/toyota_studio.py` — Κύριο desktop GUI app (`APP_VERSION`)
@@ -16,10 +16,18 @@
 - `desktop/src/toyota_probe.py`, `desktop/src/kwp2000_probe.py` — ECU probing & KWP2000 discovery
 - `desktop/src/toyota_catalog.py`, `desktop/src/toyota_vehicles.py`, `desktop/src/toyota_analyzer.py` — Catalog, vehicle profiles, log/data analysis
 - `desktop/src/toyota_logger.py`, `desktop/src/toyota_app_log.py`, `desktop/src/toyota_gps_api.py`, `desktop/src/toyota_i18n.py`, `desktop/src/toyota_updater.py` — Logging, GPS, i18n, auto-updater
-- `desktop/tests/` — Unit tests (`fake_j2534.py`, `test_adapter.py`, `test_connect.py`, `test_drive_log_fixes.py`, `test_fixes.py`, `test_gps_api.py`, `test_kline.py`, `test_updater.py`)
+- `desktop/tests/` — Unit tests (`fake_j2534.py`, `test_adapter.py`, `test_connect.py`, `test_drive_log_fixes.py`, `test_fixes.py`, `test_gps_api.py`, `test_kline.py`, `test_safety_fixes.py`, `test_updater.py`)
 - `installer/` — `installer.py`, `uninstaller.py`, `ToyotaDiagnosticStudio_Setup.spec`
 
 ## Πρόσφατες Ενημερώσεις
+- **2026-12-11 · Review Fixes (actuator safety, cleanup, CSV/CAN)**:
+  - **Active tests (`toyota_active_tests.py`)**: όλα τα legacy tests (fuel pump, cylinder cut, VVT-i, cooling fan, A/C clutch, MIL, EVAP, EMPS) εκτελούν πλέον το OFF/restore frame σε `finally`, ώστε διακοπή/exception να μην αφήνει ενεργό actuator.
+  - **Telemetry (`toyota_studio.py`)**: hardware exception καλεί `worker.stop()` (κλείνει CSV + J2534/Panda handle), το `poll_telemetry` δεν σταματά μετά από ένα σφάλμα, το error branch συγχρονίζει τα logging controls, και το κλείσιμο παραθύρου δεσμεύει `WM_DELETE_WINDOW` → `on_close_app()` (stop + join + destroy). Τα exceptions του `_safe_task` (ανάλυση) και του `poll_ui_queue` καταγράφονται πλέον στο log.
+  - **Registry (`toyota_vehicles.py`)**: ατομική εγγραφή (`*.tmp` + `os.replace` + fsync) και κατεστραμμένο JSON μετονομάζεται σε `*.corrupt-<timestamp>` αντί να αντικαθίσταται με άδειο μητρώο.
+  - **CAN (`toyota_can.py`)**: `read_did`/`write_did`/`read_vin` αγνοούν `7F xx 78` (response pending) μέχρι το τελικό θετικό/αρνητικό answer.
+  - **J2534 flag (`toyota_dtc.py`, `toyota_probe.py`, `toyota_adapter.py`)**: `ISO14230_NO_CHECKSUM` διορθώθηκε από `0x1000` (ISO9141_K_LINE_ONLY) σε `0x0200`.
+  - **Analyzer (`toyota_analyzer.py`, `toyota_gps_api.py`)**: CSV με BOM/UTF-16/`;`/decimal comma διαβάζονται σωστά, αρχεία χωρίς OBD στήλες ή με όλα-μηδέν απορρίπτονται (όχι ψευδές “healthy”), `timestamp` είναι πάντα `str`, και `parse_float` χειρίζεται comma/NaN/inf.
+  - **Tests**: 22 νέα tests στο `desktop/tests/test_safety_fixes.py` (**211** συνολικά OK). Χωρίς version bump/tag/release.
 - **v0.5.2 (2026-12-07) — Release `v0.5.2`**:
   - Version bump σε `0.5.2` (`toyota_studio.py`, `toyota_gui_extensions.py`, `installer.py`), merge `dev -> main` (`09984e9`), rebuild `uninstall.exe` + `Toyota Diagnostic Studio.exe` + `installer/app_payload.zip` + `TDS_Setup.exe` + `SHA256SUMS.txt`, tag `v0.5.2` και GitHub Release: https://github.com/constantine-tt/Toyota-Diagnostic-Suite/releases/tag/v0.5.2
   - Περιλαμβάνει όλα τα Code Review Fixes της 2026-12-06 (uninstaller data safety, async catalog SHA-256, CSV logging robustness, GPS masking/HTTPS, Panda/Xhorse checks) με **189** tests OK.

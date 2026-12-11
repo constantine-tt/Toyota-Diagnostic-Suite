@@ -263,11 +263,25 @@ class VehicleRegistry:
                     return
             except Exception as e:
                 print(f"[VehicleRegistry] Σφάλμα ανάγνωσης {self.filepath}: {e}")
+                # Never write over a corrupt file: keep it for recovery and start empty in memory.
+                self._quarantine_corrupt_file()
+                self.vehicles = []
+                self.active_id = ""
+                return
 
         # Ξεκινά κενό χωρίς προεπιλεγμένο όχημα — ο χρήστης θα επιλέξει μοντέλο ή VIN
         self.vehicles = []
         self.active_id = ""
-        self.save()
+
+    def _quarantine_corrupt_file(self):
+        """Rename an unreadable registry to *.corrupt-<timestamp> instead of overwriting it."""
+        try:
+            stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+            backup = f"{self.filepath}.corrupt-{stamp}"
+            os.replace(self.filepath, backup)
+            print(f"[VehicleRegistry] Το κατεστραμμένο αρχείο μετονομάστηκε σε {backup}")
+        except Exception as e:
+            print(f"[VehicleRegistry] Αδυναμία δημιουργίας αντιγράφου ασφαλείας: {e}")
 
     def has_configured_vehicle(self) -> bool:
         """Επιστρέφει True αν υπάρχει τουλάχιστον ένα αποθηκευμένο όχημα χρήστη."""
@@ -278,7 +292,8 @@ class VehicleRegistry:
         return bool(self.vehicles[0].get("id"))
 
     def save(self):
-        """Αποθηκεύει το μητρώο οχημάτων στο JSON αρχείο."""
+        """Αποθηκεύει το μητρώο οχημάτων στο JSON αρχείο (ατομικά, χωρίς truncate)."""
+        tmp_path = self.filepath + ".tmp"
         try:
             os.makedirs(os.path.dirname(self.filepath), exist_ok=True)
             data = {
@@ -287,10 +302,18 @@ class VehicleRegistry:
                 "vehicles": self.vehicles,
                 "last_updated": datetime.now().isoformat()
             }
-            with open(self.filepath, "w", encoding="utf-8") as f:
+            with open(tmp_path, "w", encoding="utf-8") as f:
                 json.dump(data, f, ensure_ascii=False, indent=2)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp_path, self.filepath)
         except Exception as e:
             print(f"[VehicleRegistry] Σφάλμα αποθήκευσης {self.filepath}: {e}")
+            try:
+                if os.path.exists(tmp_path):
+                    os.remove(tmp_path)
+            except OSError:
+                pass
 
     def get_all(self) -> List[Dict[str, Any]]:
         return self.vehicles
