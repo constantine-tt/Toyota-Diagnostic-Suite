@@ -140,6 +140,28 @@ def get_payload_path():
     return None
 
 
+SUITE_DIRS = ["logs", "reports", "gps", "tests", "templates", "xhorse_driver"]
+
+
+def write_install_manifest(target_dir, installed_rel_files, suite_dirs=None):
+    """Write install_manifest.json so the uninstaller removes only suite-owned files.
+
+    Used by both the GUI installer and the silent (/S) path — a silent install
+    without a manifest made the uninstaller fall back to legacy mode.
+    """
+    manifest = {
+        "version": 1,
+        "app": "Toyota Diagnostic Studio",
+        "installed_at": datetime.now().isoformat(timespec="seconds"),
+        "files": sorted(set(installed_rel_files + ["install_manifest.json"])),
+        "dirs": list(suite_dirs or SUITE_DIRS),
+    }
+    manifest_path = os.path.join(target_dir, "install_manifest.json")
+    with open(manifest_path, "w", encoding="utf-8") as mf:
+        json.dump(manifest, mf, indent=2, ensure_ascii=False)
+    return manifest_path
+
+
 def register_j2534_registry(target_dir):
     """Registers Xhorse MVCI PassThru dll in Windows Registry (both 32-bit and 64-bit nodes)."""
     mvci_dll = os.path.join(target_dir, "xhorse_driver", "MVCI32.dll")
@@ -484,7 +506,7 @@ class InstallerApp(tk.Tk):
             os.makedirs(target_dir, exist_ok=True)
 
             # Ensure all required directories
-            suite_dirs = ["logs", "reports", "gps", "tests", "templates", "xhorse_driver"]
+            suite_dirs = list(SUITE_DIRS)
             for sub in suite_dirs:
                 os.makedirs(os.path.join(target_dir, sub), exist_ok=True)
 
@@ -538,16 +560,7 @@ class InstallerApp(tk.Tk):
             if os.path.exists(target_uninst) and "uninstall.exe" not in installed_rel_files:
                 installed_rel_files.append("uninstall.exe")
 
-            manifest = {
-                "version": 1,
-                "app": "Toyota Diagnostic Studio",
-                "installed_at": datetime.now().isoformat(timespec="seconds"),
-                "files": sorted(set(installed_rel_files + ["install_manifest.json"])),
-                "dirs": suite_dirs,
-            }
-            manifest_path = os.path.join(target_dir, "install_manifest.json")
-            with open(manifest_path, "w", encoding="utf-8") as mf:
-                json.dump(manifest, mf, indent=2, ensure_ascii=False)
+            write_install_manifest(target_dir, installed_rel_files, suite_dirs)
 
             self.update_ui(75, self.t("status_registry"))
             if opts.get("registry", True):
@@ -607,19 +620,35 @@ class InstallerApp(tk.Tk):
 def run_silent_install(target_dir=r"C:\ToyotaDiagnosticStudio"):
     """Performs silent installation from command line."""
     os.makedirs(target_dir, exist_ok=True)
-    for sub in ("logs", "reports", "gps", "tests", "templates", "xhorse_driver"):
+    suite_dirs = list(SUITE_DIRS)
+    for sub in suite_dirs:
         os.makedirs(os.path.join(target_dir, sub), exist_ok=True)
 
+    installed_rel_files = []
     payload = get_payload_path()
     if payload and os.path.exists(payload):
         with zipfile.ZipFile(payload, "r") as zf:
             for member in zf.namelist():
                 norm_m = member.replace("\\", "/").lstrip("/")
                 if norm_m == "templates/vehicle_profile.json" and os.path.exists(os.path.join(target_dir, member)):
+                    installed_rel_files.append(norm_m)
                     continue
                 _safe_extract_member(zf, member, target_dir)
+                if norm_m and not norm_m.endswith("/"):
+                    installed_rel_files.append(norm_m)
 
     remove_legacy_executables(target_dir)
+
+    # Ensure uninstall.exe exists (payload normally bundles it) and record it.
+    local_uninst = os.path.join(get_bundle_dir(), "uninstall.exe")
+    target_uninst = os.path.join(target_dir, "uninstall.exe")
+    if os.path.exists(local_uninst) and not os.path.exists(target_uninst):
+        shutil.copy2(local_uninst, target_uninst)
+    if os.path.exists(target_uninst) and "uninstall.exe" not in installed_rel_files:
+        installed_rel_files.append("uninstall.exe")
+
+    write_install_manifest(target_dir, installed_rel_files, suite_dirs)
+
     register_j2534_registry(target_dir)
     register_uninstaller(target_dir)
 

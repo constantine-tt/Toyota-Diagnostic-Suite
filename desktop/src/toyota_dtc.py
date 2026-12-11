@@ -217,7 +217,10 @@ def _set_kline_baud(j2534, channel_id, baud):
     params = kline_config_params(baud)
     arr = (SCONFIG * len(params))(*[SCONFIG(p, v) for p, v in params])
     lst = SCONFIG_LIST(len(params), ctypes.cast(arr, ctypes.POINTER(SCONFIG)))
-    return j2534.PassThruIoctl(channel_id, SET_CONFIG, ctypes.byref(lst), None)
+    ret = j2534.PassThruIoctl(channel_id, SET_CONFIG, ctypes.byref(lst), None)
+    if ret != 0:
+        log.warning("SET_CONFIG (baud=%d) failed ret=%s", baud, ret)
+    return ret
 
 
 def send_raw_command(j2534, channel_id, cmd_bytes, expected_resp_header=None, retries=3, timeout_ms=250, protocol_id=ISO9141,
@@ -386,9 +389,13 @@ def _open_fastinit_channel(j2534, dev_id, addr, baud, what):
             m.Data[0] = 0xC0
             p.Data[0] = pat_byte
             fid = ctypes.c_ulong()
-            j2534.PassThruStartMsgFilter(ch, PASS_FILTER, ctypes.byref(m), ctypes.byref(p), None, ctypes.byref(fid))
+            f_ret = j2534.PassThruStartMsgFilter(ch, PASS_FILTER, ctypes.byref(m), ctypes.byref(p), None, ctypes.byref(fid))
+            if f_ret != 0:
+                log.warning("%s (FastInit): StartMsgFilter 0x%02X failed ret=%s", what, pat_byte, f_ret)
 
-        _set_kline_baud(j2534, ch, baud)
+        baud_ret = _set_kline_baud(j2534, ch, baud)
+        if baud_ret != 0:
+            log.debug("%s (FastInit): continuing with default timing; SET_CONFIG failed for 0x%02X", what, addr)
 
         # Techstream retries a FAST_INIT that times out once, clearing RX before each attempt
         for attempt in range(1, FAST_INIT_ATTEMPTS + 1):
@@ -526,10 +533,15 @@ def clear_fastinit_ecu(j2534, dev_id, ecu_name, addr, baud=9600, stop_fn=None, o
             pass
 
 
-def scan_single_ecu(j2534, channel_id, ecu_name, addrs):
+def scan_single_ecu(j2534, channel_id, ecu_name, addrs, claimed_addrs=None):
     log.info("Health Check: scanning %s (addrs=%s)", ecu_name, [f"0x{a:02X}" for a in addrs])
     found_codes = []
     responded = False
+
+    # 0x29 is a candidate for both EMPS and ABS/VSC. Once one ECU has answered on
+    # an address, no later ECU may claim it again (keeps a DTC out of two cards).
+    if claimed_addrs is not None:
+        addrs = [a for a in addrs if a not in claimed_addrs]
 
     for addr in addrs:
         # 1. Toyota KWP Mode 0x13 (Read DTC by status: 0x53 [count, hi, lo, ...])
@@ -566,6 +578,8 @@ def scan_single_ecu(j2534, channel_id, ecu_name, addrs):
 
         if responded:
             log.info("Health Check: %s responded @ 0x%02X -> %d DTC(s): %s", ecu_name, addr, len(found_codes), found_codes)
+            if claimed_addrs is not None:
+                claimed_addrs.add(addr)
             break
 
     if not responded:
@@ -596,8 +610,9 @@ def run_dtc_scan(j2534, channel_id, dev_id=None):
     short_map = {}
 
     # Σάρωση και των 5 Εγκεφάλων
+    claimed_addrs = set()
     for ecu_name, addrs, desc in ECU_TARGETS:
-        res = scan_single_ecu(j2534, channel_id, f"{ecu_name} ({desc})", addrs)
+        res = scan_single_ecu(j2534, channel_id, f"{ecu_name} ({desc})", addrs, claimed_addrs=claimed_addrs)
         ecu_results.append((ecu_name, res))
         short_k = ecu_name.split()[0]
         short_map[short_k] = len(ecu_results) - 1
@@ -671,10 +686,13 @@ def run_dtc_clear(j2534, channel_id, dev_id=None):
     print("=" * 76)
 
     cleared_keys = set()
+    claimed_addrs = set()
     for ecu_name, addrs, desc in ECU_TARGETS:
         print(f"[+] Καθαρισμός {ecu_name}...")
         cleared = False
         for addr in addrs:
+            if addr in claimed_addrs:
+                continue
             # Mode 04 Standard
             r04 = send_raw_command(j2534, channel_id, [0x68, addr, 0xF1, 0x04], [0x44], retries=2, timeout_ms=200)
             # Mode 14 KWP Clear
@@ -682,6 +700,7 @@ def run_dtc_clear(j2534, channel_id, dev_id=None):
             if r04 is not None or r14 is not None:
                 cleared = True
                 cleared_keys.add(ecu_name.split()[0])
+                claimed_addrs.add(addr)
                 print(f"    [OK] Η μνήμη βλαβών καθαρίστηκε επιτυχώς (Addr: 0x{addr:02X}).")
                 break
         if not cleared:

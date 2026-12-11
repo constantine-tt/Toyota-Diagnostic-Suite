@@ -122,11 +122,27 @@ def _save_dotenv(key_values: dict):
         if key not in written_keys:
             new_lines.append(f"{key}={value}\n")
 
+    # Atomic write: never truncate the live .env. A crash/power loss during the
+    # write leaves the previous file intact instead of a half-written credentials file.
+    tmp_path = env_path + ".tmp"
     try:
-        with open(env_path, "w", encoding="utf-8") as f:
+        parent = os.path.dirname(env_path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        with open(tmp_path, "w", encoding="utf-8") as f:
             f.writelines(new_lines)
-    except Exception:
-        pass
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, env_path)
+        return True
+    except Exception as e:
+        log.warning(".env save failed (%s); existing file left untouched", e)
+        try:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+        except OSError:
+            pass
+        return False
 
 
 def load_gps_config():

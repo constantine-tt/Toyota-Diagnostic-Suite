@@ -56,9 +56,12 @@ def _setup_pass_all(j2534, ch_id, proto):
     mask = PASSTHRU_MSG(ProtocolID=proto, DataSize=1)
     pat = PASSTHRU_MSG(ProtocolID=proto, DataSize=1)
     fid = ctypes.c_ulong(0)
-    j2534.PassThruStartMsgFilter(
+    ret = j2534.PassThruStartMsgFilter(
         ch_id, PASS_FILTER, ctypes.byref(mask), ctypes.byref(pat), None, ctypes.byref(fid)
     )
+    if ret != 0:
+        log.warning("Probe: pass-all StartMsgFilter failed ret=%s", ret)
+    return ret
 
 
 def _setup_techstream_filters(j2534, ch_id, proto):
@@ -68,9 +71,11 @@ def _setup_techstream_filters(j2534, ch_id, proto):
         mask.Data[0] = 0xC0
         pat.Data[0] = pat_byte
         fid = ctypes.c_ulong(0)
-        j2534.PassThruStartMsgFilter(
+        ret = j2534.PassThruStartMsgFilter(
             ch_id, PASS_FILTER, ctypes.byref(mask), ctypes.byref(pat), None, ctypes.byref(fid)
         )
+        if ret != 0:
+            log.warning("Probe: StartMsgFilter 0x%02X failed ret=%s", pat_byte, ret)
 
 
 def _set_baud(j2534, ch_id, baud):
@@ -79,7 +84,10 @@ def _set_baud(j2534, ch_id, baud):
     params = kline_config_params(baud)
     arr = (SCONFIG * len(params))(*[SCONFIG(p, v) for p, v in params])
     lst = SCONFIG_LIST(len(params), ctypes.cast(arr, ctypes.POINTER(SCONFIG)))
-    j2534.PassThruIoctl(ch_id, SET_CONFIG, ctypes.byref(lst), None)
+    ret = j2534.PassThruIoctl(ch_id, SET_CONFIG, ctypes.byref(lst), None)
+    if ret != 0:
+        log.warning("Probe: SET_CONFIG (baud=%d) failed ret=%s", baud, ret)
+    return ret
 
 
 def _fmt_hex(data, limit=12):

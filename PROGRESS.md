@@ -6,7 +6,7 @@
 - **Repository**: `constantine-tt/Toyota-Diagnostic-Suite` (νέο public repo με καθαρό baseline από `v0.5.0`)
 - **Branch**: `dev` / `main` (έκδοση `v0.5.2` released)
 - **App Version**: `0.5.2`
-- **Δοκιμές**: **211** hardware-free unit tests OK (`desktop/tests/`). Εκκρεμεί επιβεβαίωση στο αυτοκίνητο (κυρίως CAN 0x78, FastInit flag 0x0200, actuator restore).
+- **Δοκιμές**: **223** hardware-free unit tests OK (`desktop/tests/`). Εκκρεμεί επιβεβαίωση στο αυτοκίνητο (κυρίως CAN 0x78, FastInit flag 0x0200, actuator restore, 0x29 attribution).
 
 ## Χάρτης Βασικών Αρχείων
 - `desktop/src/toyota_studio.py` — Κύριο desktop GUI app (`APP_VERSION`)
@@ -20,6 +20,15 @@
 - `installer/` — `installer.py`, `uninstaller.py`, `ToyotaDiagnosticStudio_Setup.spec`
 
 ## Πρόσφατες Ενημερώσεις
+- **2026-12-11 · Batch 2 — UI resilience, 0x29 dedup, IOCTL checks, Panda/.env/manifest safety**:
+  - **Κλείσιμο χωρίς πάγωμα (`toyota_studio.py`)**: Το `on_close_app()` τρέχει πλέον το `worker.stop()`/`join()` σε daemon thread (`_stop_worker_quietly`) και καταστρέφει το παράθυρο μετά από 60 ms αντί να μπλοκάρει το Tk main loop· guard `_closing` και `_e12_stop_requested` για ασφαλές κλείσιμο.
+  - **`_diag_busy` gating (`toyota_studio.py`)**: νέο `_release_diag_busy()` και stale-flag recovery στο `_check_diag_busy()` (αν δεν τρέχει worker, καθαρίζει το flag). Το `finish_dtc_scan`/`finish_dtc_clear` μπαίνουν πλέον σε εγγυημένο `finally` (και αν αποτύχει το cleanup/reconnect), ενώ το reconnect του scan τυλίχθηκε σε try/except.
+  - **0x29 DTC duplication (`toyota_dtc.py`, `toyota_studio.py`)**: address ownership μέσω `claimed_addrs` στο `scan_single_ecu` και στα clear loops — μία φυσική διεύθυνση (π.χ. 0x29 για EMPS/ABS) αποδίδεται μόνο σε ένα ECU.
+  - **Return checks (`toyota_dtc.py`, `toyota_probe.py`, `toyota_adapter.py`, `toyota_enhanced.py`)**: `PassThruStartMsgFilter`/`SET_CONFIG` επιστρέφουν και ελέγχονται, με `log.warning` (ή print στο CLI) αντί για σιωπηλή αποτυχία.
+  - **Panda error propagation (`toyota_adapter.py`, `toyota_studio.py`)**: `PandaAdapter.last_error()` καταγράφει TX/RX/connect σφάλματα· το worker τα μετατρέπει σε hardware error (stop + dialog) αντί για άδεια samples, και μετρά silent CAN cycles.
+  - **`.env` atomic write (`toyota_gps_api.py`)**: `.env.tmp` + `flush`/`fsync` + `os.replace`, με log warning και διατήρηση του παλιού αρχείου σε αποτυχία.
+  - **Silent-install manifest (`installer/installer.py`)**: κοινό `write_install_manifest()` + `SUITE_DIRS`; η `/S` εγκατάσταση γράφει πλέον `install_manifest.json` (και εξασφαλίζει `uninstall.exe`), ώστε ο uninstaller να μην πέφτει σε legacy mode.
+  - **Tests**: 12 νέα tests στο `desktop/tests/test_safety_fixes.py` (env atomic write, Panda errors, 0x29 dedup, SET_CONFIG returns, diag-busy recovery, manifest) → **223** συνολικά OK. Χωρίς version bump/tag/release.
 - **2026-12-11 · Review Fixes (actuator safety, cleanup, CSV/CAN)**:
   - **Active tests (`toyota_active_tests.py`)**: όλα τα legacy tests (fuel pump, cylinder cut, VVT-i, cooling fan, A/C clutch, MIL, EVAP, EMPS) εκτελούν πλέον το OFF/restore frame σε `finally`, ώστε διακοπή/exception να μην αφήνει ενεργό actuator.
   - **Telemetry (`toyota_studio.py`)**: hardware exception καλεί `worker.stop()` (κλείνει CSV + J2534/Panda handle), το `poll_telemetry` δεν σταματά μετά από ένα σφάλμα, το error branch συγχρονίζει τα logging controls, και το κλείσιμο παραθύρου δεσμεύει `WM_DELETE_WINDOW` → `on_close_app()` (stop + join + destroy). Τα exceptions του `_safe_task` (ανάλυση) και του `poll_ui_queue` καταγράφονται πλέον στο log.

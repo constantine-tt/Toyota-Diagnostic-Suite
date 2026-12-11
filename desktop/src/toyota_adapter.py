@@ -578,7 +578,9 @@ def connect_iso14230_channel(j2534, dev_id, baud=9600, flags=0x0200):
     ]
     arr = (SCONFIG * len(configs))(*[SCONFIG(p, v) for p, v in configs])
     cfg_list = SCONFIG_LIST(len(configs), arr)
-    j2534.PassThruIoctl(ch, IOCTL_SET_CONFIG, ctypes.byref(cfg_list), None)
+    ret = j2534.PassThruIoctl(ch, IOCTL_SET_CONFIG, ctypes.byref(cfg_list), None)
+    if ret != 0:
+        log.warning("ISO14230 SET_CONFIG failed ret=%s (baud=%d)", ret, baud)
     return ch, 0
 
 
@@ -732,11 +734,13 @@ class J2534Adapter(BaseAdapter):
                 fc_msg.Data[3] = tx_id & 0xFF
 
                 filter_id = ctypes.c_ulong(0)
-                self.j2534.PassThruStartMsgFilter(
+                ret = self.j2534.PassThruStartMsgFilter(
                     self.ch_id, FLOW_CONTROL_FILTER,
                     ctypes.byref(mask_msg), ctypes.byref(pattern_msg),
                     ctypes.byref(fc_msg), ctypes.byref(filter_id)
                 )
+                if ret != 0:
+                    log.warning("CAN flow-control StartMsgFilter failed ret=%s", ret)
             return
 
         mask_msg = PASSTHRU_MSG(ProtocolID=proto)
@@ -755,11 +759,13 @@ class J2534Adapter(BaseAdapter):
             pattern_msg.DataSize = 1
             pattern_msg.Data[0] = 0x00
 
-        self.j2534.PassThruStartMsgFilter(
+        ret = self.j2534.PassThruStartMsgFilter(
             self.ch_id, PASS_FILTER,
             ctypes.byref(mask_msg), ctypes.byref(pattern_msg),
             None, ctypes.byref(filter_id)
         )
+        if ret != 0:
+            log.warning("Pass-all StartMsgFilter failed ret=%s", ret)
 
     def disconnect(self):
         with self.lock:
@@ -892,6 +898,13 @@ class PandaAdapter(BaseAdapter):
         self.panda = None
         self.lock = threading.Lock()
         self._rx_frames = deque(maxlen=4096)
+        # Last USB/API failure, surfaced to the worker so a dead Panda does not
+        # look like "no CAN traffic".
+        self._last_error = ""
+
+    def last_error(self) -> str:
+        """Return (and keep) the most recent Panda USB/API error, if any."""
+        return self._last_error or ""
 
     def connect(self, protocol_str: str = "AUTO") -> Tuple[bool, str]:
         with self.lock:
@@ -909,11 +922,14 @@ class PandaAdapter(BaseAdapter):
                         pass
                 self.connected = True
                 self.active_protocol = CAN_PROTOCOL
+                self._last_error = ""
                 return True, "Σύνδεση επιτυχής με Comma Panda (USB High-Speed CAN)."
             except ImportError:
-                return False, "Η βιβλιοθήκη Python 'panda' δεν είναι εγκατεστημένη."
+                self._last_error = "Η βιβλιοθήκη Python 'panda' δεν είναι εγκατεστημένη."
+                return False, self._last_error
             except Exception as e:
-                return False, f"Αδυναμία σύνδεσης με Panda: {e}"
+                self._last_error = f"Αδυναμία σύνδεσης με Panda: {e}"
+                return False, self._last_error
 
     def disconnect(self):
         with self.lock:
@@ -942,8 +958,11 @@ class PandaAdapter(BaseAdapter):
                             maxlen=self._rx_frames.maxlen,
                         )
                 self.panda.can_send(target_addr, data, 0)
+                self._last_error = ""
                 return True
-            except Exception:
+            except Exception as e:
+                self._last_error = f"Panda TX failed: {e}"
+                log.warning("Panda TX failed: %s", e)
                 return False
 
     def recv(self, timeout_ms: int = 200, rx_id: Optional[int] = None) -> Optional[bytes]:
@@ -964,6 +983,8 @@ class PandaAdapter(BaseAdapter):
                     if time.monotonic() >= deadline:
                         return None
                     frames = self.panda.can_recv()
+                    if frames:
+                        self._last_error = ""
                     for f in frames:
                         if len(f) == 4:
                             addr, _, dat, bus = f
@@ -977,8 +998,9 @@ class PandaAdapter(BaseAdapter):
                             self._rx_frames.append((addr, bytes(dat)))
                     if not frames:
                         time.sleep(0.005)
-            except Exception:
-                pass
+            except Exception as e:
+                self._last_error = f"Panda RX failed: {e}"
+                log.warning("Panda RX failed: %s", e)
             return None
 
 

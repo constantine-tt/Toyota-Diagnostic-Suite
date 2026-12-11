@@ -657,7 +657,22 @@ class TelemetryWorker(threading.Thread):
                             r_maf = read_m01(0x10)
                             r_adv = read_m01(0x0E)
 
-                            if not use_can and r_rpm is None and r_stft is None and r_maf is None and r_adv is None:
+                            if use_can and r_rpm is None and r_stft is None and r_maf is None and r_adv is None:
+                                # A dead/unplugged Panda swallows USB errors in the adapter;
+                                # surface them here instead of recording empty samples forever.
+                                panda_err = ""
+                                try:
+                                    panda_err = self.adapter.last_error() if self.adapter else ""
+                                except Exception:
+                                    panda_err = ""
+                                if panda_err:
+                                    raise RuntimeError(panda_err)
+                                consecutive_misses += 1
+                                if consecutive_misses == MISS_THRESHOLD:
+                                    log.warning("Panda CAN silent (%d empty cycles): no ISO-TP reply", MISS_THRESHOLD)
+                                    self.data_queue.put({"status": "RECONNECTING", "mode": "RECONNECTING"})
+                                skip_sample = True
+                            elif not use_can and r_rpm is None and r_stft is None and r_maf is None and r_adv is None:
                                 consecutive_misses += 1
                                 if consecutive_misses == MISS_THRESHOLD:
                                     log.warning("K-Line lost (%d empty cycles), entering RECONNECTING", MISS_THRESHOLD)
@@ -1125,16 +1140,40 @@ class ToyotaStudioApp(tk.Tk):
         UpdateDialog(self, current_version=APP_VERSION, on_close_app_cb=self.on_closing_for_update)
 
     def on_close_app(self):
-        """Stop hardware polling, close the CSV log and release the J2534/Panda handle."""
+        """Close the window without freezing Tk while the cable is released.
+
+        ``worker.stop()`` can block for seconds on a wedged J2534/Panda handle, so it
+        runs on a daemon thread. ``stop()`` closes the CSV first, then releases the
+        device; the window is destroyed shortly after so the UI never hangs.
+        """
+        if getattr(self, "_closing", False):
+            return
+        self._closing = True
+        try:
+            self._e12_stop_requested = True
+            self._release_diag_busy()
+        except Exception:
+            pass
+
         worker = self.worker
+        self.worker = None
         if worker is not None:
+            threading.Thread(target=self._stop_worker_quietly, args=(worker,), daemon=True).start()
             try:
-                worker.stop()
-                worker.join(timeout=2.0)
-            except Exception:
-                log.exception("Error while stopping telemetry worker during shutdown")
-            self.worker = None
-        self.destroy()
+                # Let the daemon thread flush/close the CSV before Tk goes away.
+                self.after(60, self.destroy)
+            except tk.TclError:
+                self.destroy()
+        else:
+            self.destroy()
+
+    @staticmethod
+    def _stop_worker_quietly(worker):
+        try:
+            worker.stop()
+            worker.join(timeout=2.0)
+        except Exception:
+            log.exception("Error while stopping telemetry worker during shutdown")
 
     def on_closing_for_update(self):
         self.on_close_app()
@@ -3113,6 +3152,12 @@ class ToyotaStudioApp(tk.Tk):
     def _check_diag_busy(self) -> bool:
         """Prevent concurrent DTC scans, active tests, or Mode 21/22 scans from piling up on worker.lock."""
         if self._diag_busy:
+            # A failed/never-completed diagnostic task must not block every later
+            # diagnostic until restart: clear the flag if no hardware worker is alive.
+            if self.worker is None or not self.worker.is_alive():
+                log.warning("Clearing stale _diag_busy flag (hardware worker is not running)")
+                self._diag_busy = False
+                return False
             is_en = get_language() == "en"
             messagebox.showwarning(
                 "Busy" if is_en else "Απασχολημένο",
@@ -3122,6 +3167,10 @@ class ToyotaStudioApp(tk.Tk):
             )
             return True
         return False
+
+    def _release_diag_busy(self):
+        """Idempotently clear the diagnostic-busy flag (safe to call from the UI thread)."""
+        self._diag_busy = False
 
     @staticmethod
     def _parse_uds19_dtcs(payload: bytes) -> list:
@@ -3280,11 +3329,12 @@ class ToyotaStudioApp(tk.Tk):
                             log.info("Health Check MIL status: on=%s, EFI DTC count=%d", mil_on, dtc_count)
 
                         # 2. ISO 9141-2 targets (EFI 0x6A/0xEA, IMMO 0x54/0xA5, fallbacks)
+                        claimed_addrs = set()
                         for ecu_name, addrs, desc in ECU_TARGETS:
                             if not worker.running:
                                 break
                             short_k = next((v for prefix, v in key_map.items() if ecu_name.startswith(prefix)), ecu_name[:4])
-                            dtcs = scan_single_ecu(drv, ch, ecu_name, addrs)
+                            dtcs = scan_single_ecu(drv, ch, ecu_name, addrs, claimed_addrs=claimed_addrs)
                             results[short_k] = dtcs
                         try:
                             drv.PassThruIoctl(ch, CLEAR_RX_BUFFER, None, None)
@@ -3328,26 +3378,31 @@ class ToyotaStudioApp(tk.Tk):
             except Exception:
                 log.exception("DTC scan failed")
             finally:
-                if dropped_obd_ch and drv and (worker.dev_id or dev) and worker.running:
-                    use_dev = worker.dev_id if worker.dev_id and getattr(worker.dev_id, "value", 0) else dev
-                    new_ch, _ = worker._connect_kline_channel(drv, use_dev, attempts=3, idle_first=False)
-                    with worker.lock:
-                        if worker.running and worker.j2534 is drv and new_ch:
-                            worker.ch_id = new_ch
-                if registered_user:
-                    with worker.lock:
-                        worker._external_dev_users = max(0, worker._external_dev_users - 1)
-                        if not worker.running and worker._external_dev_users == 0 and not worker.adapter:
-                            worker._close_j2534_handles_locked()
-                if worker is not None:
-                    worker.paused = was_paused
-
-            self.call_in_main(lambda: self.finish_dtc_scan(results))
+                try:
+                    if dropped_obd_ch and drv and (worker.dev_id or dev) and worker.running:
+                        use_dev = worker.dev_id if worker.dev_id and getattr(worker.dev_id, "value", 0) else dev
+                        try:
+                            new_ch, _ = worker._connect_kline_channel(drv, use_dev, attempts=3, idle_first=False)
+                            with worker.lock:
+                                if worker.running and worker.j2534 is drv and new_ch:
+                                    worker.ch_id = new_ch
+                        except Exception:
+                            log.exception("Failed to reconnect K-Line after DTC scan")
+                    if registered_user:
+                        with worker.lock:
+                            worker._external_dev_users = max(0, worker._external_dev_users - 1)
+                            if not worker.running and worker._external_dev_users == 0 and not worker.adapter:
+                                worker._close_j2534_handles_locked()
+                    if worker is not None:
+                        worker.paused = was_paused
+                finally:
+                    # Always report back (and clear the busy flag), even if cleanup failed.
+                    self.call_in_main(lambda: self.finish_dtc_scan(results))
 
         threading.Thread(target=task, daemon=True).start()
 
     def finish_dtc_scan(self, results):
-        self._diag_busy = False
+        self._release_diag_busy()
         self.btn_scan_dtc.configure(state=tk.NORMAL)
         total_dtcs = 0
         responded_ecus = 0
@@ -3435,6 +3490,7 @@ class ToyotaStudioApp(tk.Tk):
             worker.paused = True
             registered_user = False
             dropped_obd_ch = False
+            claimed_addrs = set()
             drv = dev = ch = None
             results = {name.split()[0]: "skipped" for name, _, _ in ECU_TARGETS}
             try:
@@ -3463,6 +3519,8 @@ class ToyotaStudioApp(tk.Tk):
                             key = ecu_name.split()[0]
                             results[key] = "unconfirmed"
                             for addr in addrs:
+                                if addr in claimed_addrs:
+                                    continue
                                 rejections = []
                                 for payload in ([0x04], [0x14, 0x00, 0x00]):
                                     answer = send_raw_command(drv, ch, [0x68, addr, 0xF1, *payload],
@@ -3473,6 +3531,7 @@ class ToyotaStudioApp(tk.Tk):
                                     elif rejections and results[key] != "ack":
                                         results[key] = "rejected"
                                 if results[key] == "ack":
+                                    claimed_addrs.add(addr)
                                     log.info("DTC Clear: %s acknowledged @ 0x%02X", ecu_name, addr)
                                     break
 
@@ -3508,29 +3567,31 @@ class ToyotaStudioApp(tk.Tk):
             except Exception:
                 log.exception("DTC clear failed")
             finally:
-                if dropped_obd_ch and drv and (worker.dev_id or dev) and worker.running:
-                    use_dev = worker.dev_id if worker.dev_id and getattr(worker.dev_id, "value", 0) else dev
-                    try:
-                        new_ch, _ = worker._connect_kline_channel(drv, use_dev, attempts=3, idle_first=False)
+                try:
+                    if dropped_obd_ch and drv and (worker.dev_id or dev) and worker.running:
+                        use_dev = worker.dev_id if worker.dev_id and getattr(worker.dev_id, "value", 0) else dev
+                        try:
+                            new_ch, _ = worker._connect_kline_channel(drv, use_dev, attempts=3, idle_first=False)
+                            with worker.lock:
+                                if worker.running and worker.j2534 is drv and new_ch:
+                                    worker.ch_id = new_ch
+                        except Exception:
+                            log.exception("Failed to reconnect K-Line after DTC clear")
+                    if registered_user:
                         with worker.lock:
-                            if worker.running and worker.j2534 is drv and new_ch:
-                                worker.ch_id = new_ch
-                    except Exception:
-                        log.exception("Failed to reconnect K-Line after DTC clear")
-                if registered_user:
-                    with worker.lock:
-                        worker._external_dev_users = max(0, worker._external_dev_users - 1)
-                        if not worker.running and worker._external_dev_users == 0 and not worker.adapter:
-                            worker._close_j2534_handles_locked()
-                worker.paused = was_paused
-
-            log.info("DTC clear results: %s", results)
-            self.call_in_main(self.finish_dtc_clear, results)
+                            worker._external_dev_users = max(0, worker._external_dev_users - 1)
+                            if not worker.running and worker._external_dev_users == 0 and not worker.adapter:
+                                worker._close_j2534_handles_locked()
+                    worker.paused = was_paused
+                finally:
+                    log.info("DTC clear results: %s", results)
+                    # Always report back (and clear the busy flag), even if cleanup failed.
+                    self.call_in_main(self.finish_dtc_clear, results)
 
         threading.Thread(target=task, daemon=True).start()
 
     def finish_dtc_clear(self, results):
-        self._diag_busy = False
+        self._release_diag_busy()
         self.btn_clear_dtc.configure(state=tk.NORMAL)
         confirmed = sum(status == "ack" for status in results.values())
         attempted = sum(status != "skipped" for status in results.values())
@@ -3690,7 +3751,7 @@ class ToyotaStudioApp(tk.Tk):
                     self.prog_active.stop()
                     done_fn(result, error)
                 finally:
-                    self._diag_busy = False
+                    self._release_diag_busy()
                     log.info("[ACTIVE TEST] end: %s (error=%s)", action_name, error)
 
             self.call_in_main(done)

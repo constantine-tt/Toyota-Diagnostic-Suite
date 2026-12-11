@@ -22,9 +22,11 @@ import toyota_active_tests as act
 import toyota_analyzer as analyzer
 import toyota_can
 import toyota_dtc
+import toyota_gps_api
 import toyota_probe
+import toyota_studio
 import toyota_vehicles
-from toyota_adapter import connect_iso14230_channel
+from toyota_adapter import PandaAdapter, connect_iso14230_channel
 
 ISO14230 = 4
 
@@ -227,6 +229,140 @@ class TestCsvRobustness(unittest.TestCase):
         self.assertEqual(analyzer.parse_float("14,1"), 14.1)
         self.assertEqual(analyzer.parse_float("inf"), 0.0)
         self.assertEqual(analyzer.parse_float(float("nan")), 0.0)
+
+
+class TestAddressOwnershipDedup(unittest.TestCase):
+    """0x29 is a candidate for both EMPS and ABS; a responding address must be claimed once."""
+
+    def test_claimed_address_is_not_rescanned(self):
+        def fake_send(j2534, channel_id, cmd, expected, **kwargs):
+            addr = cmd[1] if len(cmd) > 1 else 0
+            if addr == 0x29 and len(cmd) > 3 and cmd[3] == 0x13:
+                return bytearray([0x53, 0x01, 0x01, 0x71])  # one KWP 0x13 DTC
+            return None
+
+        with mock.patch.object(toyota_dtc, "send_raw_command", side_effect=fake_send):
+            claimed = set()
+            emps = toyota_dtc.scan_single_ecu(object(), 1, "EMPS", [0x32, 0x40, 0x29], claimed_addrs=claimed)
+            abs_codes = toyota_dtc.scan_single_ecu(object(), 1, "ABS", [0x29, 0x28], claimed_addrs=claimed)
+
+        self.assertIn(0x29, claimed)
+        self.assertIsNotNone(emps)
+        self.assertIsNone(abs_codes, "0x29 was already claimed by EMPS; ABS must not report it twice")
+
+
+class TestSetConfigReturnChecks(unittest.TestCase):
+    def test_kline_baud_returns_error(self):
+        class FakeJ:
+            def PassThruIoctl(self, *args):
+                return 7
+        self.assertEqual(toyota_dtc._set_kline_baud(FakeJ(), 1, 9600), 7)
+
+    def test_probe_baud_returns_error(self):
+        class FakeJ:
+            def PassThruIoctl(self, *args):
+                return 6
+        self.assertEqual(toyota_probe._set_baud(FakeJ(), 1, 9600), 6)
+
+
+class TestPandaErrorPropagation(unittest.TestCase):
+    def _adapter(self):
+        adapter = PandaAdapter()
+        adapter.connected = True
+        adapter.panda = mock.Mock()
+        return adapter
+
+    def test_send_failure_records_last_error(self):
+        adapter = self._adapter()
+        adapter.panda.can_send.side_effect = OSError("USB unplugged")
+        self.assertFalse(adapter.send(b"\x01", target_addr=0x7E0))
+        self.assertIn("USB unplugged", adapter.last_error())
+
+    def test_recv_failure_records_last_error(self):
+        adapter = self._adapter()
+        adapter.panda.can_recv.side_effect = OSError("USB gone")
+        self.assertIsNone(adapter.recv_with_id(timeout_ms=10, rx_id=0x7E8))
+        self.assertIn("USB gone", adapter.last_error())
+
+
+class TestDiagBusyRecovery(unittest.TestCase):
+    def test_stale_flag_cleared_when_worker_is_gone(self):
+        fake = mock.Mock()
+        fake._diag_busy = True
+        fake.worker = None
+        self.assertFalse(toyota_studio.ToyotaStudioApp._check_diag_busy(fake))
+        self.assertFalse(fake._diag_busy)
+
+    def test_stale_flag_cleared_when_worker_is_dead(self):
+        fake = mock.Mock()
+        fake._diag_busy = True
+        fake.worker.is_alive.return_value = False
+        self.assertFalse(toyota_studio.ToyotaStudioApp._check_diag_busy(fake))
+        self.assertFalse(fake._diag_busy)
+
+    def test_release_helper_clears_flag(self):
+        fake = mock.Mock()
+        fake._diag_busy = True
+        toyota_studio.ToyotaStudioApp._release_diag_busy(fake)
+        self.assertFalse(fake._diag_busy)
+
+    def test_stop_worker_quietly_never_raises(self):
+        worker = mock.Mock()
+        worker.stop.side_effect = OSError("wedged J2534 handle")
+        toyota_studio.ToyotaStudioApp._stop_worker_quietly(worker)  # must not raise
+
+
+class TestEnvAtomicWrite(unittest.TestCase):
+    def test_save_preserves_comments_and_leaves_no_tmp(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = os.path.join(tmp, ".env")
+            with open(env, "w", encoding="utf-8") as f:
+                f.write("# header\nGPS_USERNAME=old\nOTHER=keep\n")
+            with mock.patch.object(toyota_gps_api, "_get_env_path", return_value=env):
+                self.assertTrue(toyota_gps_api._save_dotenv({"GPS_USERNAME": "new", "GPS_PASSWORD": "secret"}))
+
+            self.assertFalse(os.path.exists(env + ".tmp"))
+            with open(env, "r", encoding="utf-8") as f:
+                content = f.read()
+            self.assertIn("# header", content)
+            self.assertIn("GPS_USERNAME=new", content)
+            self.assertIn("OTHER=keep", content)
+            self.assertIn("GPS_PASSWORD=secret", content)
+
+    def test_failed_replace_keeps_previous_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = os.path.join(tmp, ".env")
+            with open(env, "w", encoding="utf-8") as f:
+                f.write("GPS_USERNAME=old\n")
+            with mock.patch.object(toyota_gps_api, "_get_env_path", return_value=env), \
+                 mock.patch.object(toyota_gps_api.os, "replace", side_effect=OSError("boom")):
+                self.assertFalse(toyota_gps_api._save_dotenv({"GPS_USERNAME": "new"}))
+
+            self.assertFalse(os.path.exists(env + ".tmp"))
+            with open(env, "r", encoding="utf-8") as f:
+                self.assertIn("GPS_USERNAME=old", f.read())
+
+
+class TestSilentInstallManifest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        path = os.path.join(os.path.dirname(__file__), "..", "..", "installer", "installer.py")
+        spec = importlib.util.spec_from_file_location("tds_installer_manifest_test", path)
+        cls.installer = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.installer)
+
+    def test_manifest_lists_installed_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.installer.write_install_manifest(
+                tmp, ["Toyota Diagnostic Studio.exe", "xhorse_driver/MVCI32.dll"], ["logs", "templates"]
+            )
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            self.assertIn("install_manifest.json", data["files"])
+            self.assertIn("Toyota Diagnostic Studio.exe", data["files"])
+            self.assertIn("xhorse_driver/MVCI32.dll", data["files"])
+            self.assertEqual(data["dirs"], ["logs", "templates"])
 
 
 if __name__ == "__main__":

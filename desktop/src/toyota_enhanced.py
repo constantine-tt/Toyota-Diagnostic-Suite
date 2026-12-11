@@ -753,9 +753,10 @@ def connect_j2534():
     mask = PASSTHRU_MSG(ProtocolID=ISO9141, DataSize=1)
     pat  = PASSTHRU_MSG(ProtocolID=ISO9141, DataSize=1)
     fid  = ctypes.c_ulong()
-    j2534.PassThruStartMsgFilter(ch_id, PASS_FILTER,
-                                  ctypes.byref(mask), ctypes.byref(pat),
-                                  None, ctypes.byref(fid))
+    if j2534.PassThruStartMsgFilter(ch_id, PASS_FILTER,
+                                     ctypes.byref(mask), ctypes.byref(pat),
+                                     None, ctypes.byref(fid)) != 0:
+        print("[J2534] Προειδοποίηση: απέτυχε η εγκατάσταση φίλτρου μηνυμάτων (pass-all).")
 
     in_b  = (ctypes.c_ubyte * 1)(0x33)
     out_b = (ctypes.c_ubyte * 2)()
